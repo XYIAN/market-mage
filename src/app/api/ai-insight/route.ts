@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server'
-import { generateInsightText, isInsightConfigured } from '@/lib/server/insight'
+import { INSIGHT_DISCLAIMER, insightResponseSchema } from '@/lib/insight-schema'
+import {
+  generateInsightText,
+  InsightError,
+  isInsightConfigured,
+} from '@/lib/server/insight'
 import {
   claimGeneration,
   completeGeneration,
@@ -67,11 +72,23 @@ function storeUnavailable() {
   )
 }
 
+/**
+ * Builds the response for an insight, or returns null when the record does not
+ * have the expected shape. A malformed stored record is treated as missing
+ * rather than answered with a 500.
+ */
 function insightResponse(stored: StoredInsight, cached: boolean) {
-  return json(
-    { insight: stored.insight, generatedAt: stored.generatedAt, cached },
-    200
-  )
+  const body = insightResponseSchema.safeParse({
+    insight: stored.insight,
+    generatedAt: stored.generatedAt,
+    cached,
+    disclaimer: INSIGHT_DISCLAIMER,
+  })
+  return body.success ? json(body.data, 200) : null
+}
+
+function invalidInsight() {
+  return json({ error: 'Failed to generate AI insight' }, 502)
 }
 
 /** Claims the day and, only if the claim is won, calls OpenAI once. */
@@ -100,15 +117,16 @@ async function attempt(date: string): Promise<Outcome> {
 export async function GET(request: Request) {
   const today = utcDay()
   const held = peekInsight(today)
-  if (held) return insightResponse(held, true)
+  const fromMemory = held && insightResponse(held, true)
+  if (fromMemory) return fromMemory
 
   const rate = limiter.check(getClientIp(request))
   if (!rate.allowed) return tooManyRequests(rate.retryAfterSeconds)
 
   try {
     const stored = await readInsight(today)
-    if (stored) return insightResponse(stored, true)
-    return json({ insight: null }, 404)
+    const found = stored && insightResponse(stored, true)
+    return found || json({ insight: null }, 404)
   } catch {
     return storeUnavailable()
   }
@@ -118,14 +136,16 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const today = utcDay()
   const held = peekInsight(today)
-  if (held) return insightResponse(held, true)
+  const fromMemory = held && insightResponse(held, true)
+  if (fromMemory) return fromMemory
 
   const rate = limiter.check(getClientIp(request))
   if (!rate.allowed) return tooManyRequests(rate.retryAfterSeconds)
 
   try {
     const stored = await readInsight(today)
-    if (stored) return insightResponse(stored, true)
+    const found = stored && insightResponse(stored, true)
+    if (found) return found
 
     if (!isInsightConfigured()) {
       return json({ error: 'AI insights are not configured on this server' }, 503)
@@ -138,7 +158,7 @@ export async function POST(request: Request) {
 
     switch (outcome.kind) {
       case 'ok':
-        return insightResponse(outcome.stored, false)
+        return insightResponse(outcome.stored, false) ?? invalidInsight()
       case 'busy':
         return json(
           { error: "Today's insight is being generated. Try again in a moment." },
@@ -151,12 +171,22 @@ export async function POST(request: Request) {
           503,
           { 'Retry-After': '3600' }
         )
-      case 'failed':
+      case 'failed': {
+        const { error } = outcome
         console.error(
           'Error generating AI insight:',
-          outcome.error instanceof Error ? outcome.error.message : 'unknown error'
+          error instanceof Error ? error.message : 'unknown error'
         )
-        return json({ error: 'Failed to generate AI insight' }, 502)
+        const timedOut = error instanceof InsightError && error.kind === 'timeout'
+        return json(
+          {
+            error: timedOut
+              ? 'The AI service took too long to answer. Please try again later.'
+              : 'Failed to generate AI insight',
+          },
+          timedOut ? 504 : 502
+        )
+      }
     }
   } catch (error) {
     if (error instanceof InsightStoreError) return storeUnavailable()

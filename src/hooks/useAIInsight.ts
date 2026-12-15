@@ -18,19 +18,22 @@ export const useAIInsight = () => {
     }
   }, [])
 
-  const generateInsight = useCallback(async () => {
+  // Resolves to true when a new insight was stored, false when it failed
+  const generateInsight = useCallback(async (): Promise<boolean> => {
     setLoading(true)
     setError(null)
 
     try {
-      const content = await apiUtils.generateAIInsight()
-      const now = new Date()
+      // generatedAt is the server's time of generation: a cached insight keeps
+      // the time it was written, not the time of this click.
+      const { insight: content, generatedAt } =
+        await apiUtils.generateAIInsight()
       const expiresAt = dateUtils.getNextDayStart()
 
       const newInsight: AIInsight = {
         id: crypto.randomUUID(),
         content,
-        generatedAt: now.toISOString(),
+        generatedAt,
         expiresAt: expiresAt.toISOString(),
       }
 
@@ -38,10 +41,12 @@ export const useAIInsight = () => {
       setInsight(newInsight)
 
       // Toast will be handled by the component using this hook
+      return true
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to generate AI insight'
       )
+      return false
     } finally {
       setLoading(false)
     }

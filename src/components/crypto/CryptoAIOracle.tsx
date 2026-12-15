@@ -6,6 +6,7 @@ import { Button } from 'primereact/button'
 import { Chip } from 'primereact/chip'
 import { CryptoAsset } from '@/types/crypto'
 import { useAIInsight } from '@/hooks/useAIInsight'
+import { InsightDisclaimer } from '@/components/common'
 
 interface CryptoAIOracleProps {
   assets: CryptoAsset[]
@@ -145,6 +146,7 @@ export function CryptoAIOracle({
               <p className="text-sm leading-relaxed">{insight}</p>
             </div>
           ))}
+          <InsightDisclaimer />
         </div>
       )}
 
