@@ -42,7 +42,7 @@ Requires Node 24 or newer (the project is developed and built on Node 26; see `.
 git clone https://github.com/XYIAN/market-mage.git
 cd market-mage
 npm ci
-cp .env.example .env.local   # optional: every variable can stay empty
+cp .env.example .env.local   # optional: every variable can stay empty (set INSIGHT_STORE=memory to try the AI route)
 npm run dev                  # http://localhost:3000
 ```
 
@@ -71,6 +71,7 @@ All variables are optional and **server-only**. Put them in `.env.local` for loc
 | `OPENAI_API_KEY` | Daily AI commentary | https://platform.openai.com |
 | `OPENAI_MODEL` | Optional model override for the commentary | Default is set in `src/lib/server/insight.ts` |
 | `OPENAI_REASONING_EFFORT` | Optional. `none`, `minimal`, `low` (default), `medium` or `high`; `off` sends no reasoning setting | Use `off` for a model that rejects the parameter |
+| `INSIGHT_STORE` | **Local development only.** Set to `memory` to let the AI route keep its daily insight in the memory of the one local process. Without it, and without Netlify Blobs, the AI route answers 503 | Never set it on serverless hosting |
 
 For one release the server also accepts the old names `NEXT_PUBLIC_FINNHUB_API_KEY`, `NEXT_PUBLIC_POLYGON_API_KEY` and `NEXT_PUBLIC_NEWS_API_KEY` as a fallback, so an existing deployment keeps working until its variables are renamed. They are only read on the server. A key that was ever deployed under one of those names was public and should be revoked at the provider.
 
@@ -88,15 +89,15 @@ Check the terms of each provider before deploying publicly; NewsAPI's free plan,
 
 ### Cost and abuse controls on the AI route
 
-- **One commentary per UTC day for the whole site.** On Netlify the commentary and the day's generation attempts are kept in Netlify Blobs, shared by all function instances. An instance may call OpenAI only after it has created the next attempt record with a create-only write, so two instances cannot both generate.
-- **At most 3 OpenAI calls per day**, and 1 when the first succeeds. A further attempt opens only when the previous one failed or was abandoned (no result after 90 seconds).
-- **The store fails closed.** If Blobs cannot be read or written within 2 seconds, the route answers 503 and does not call OpenAI: with the store down there are 0 generations.
-- Concurrent requests on one instance share one attempt. 20 second timeout, no automatic retries. A response that is not complete is discarded.
-- A per-address rate limit (10 requests per 10 minutes), keyed on the address Netlify reports. A client-sent `X-Forwarded-For` is ignored; without Netlify's header all callers share one allowance.
+- **One commentary per UTC day for the whole site.** On Netlify the commentary and the day's generation attempts are kept in Netlify Blobs, shared by all function instances. An instance may call OpenAI only after it has written the next attempt record with a create-only write **and read its own record back** (each record carries a random value). The write's own result is not trusted, so a store that refuses writes leads to no calls.
+- **At most 3 OpenAI calls per UTC day**, and 1 when the first succeeds. A further attempt opens only when the previous one failed or was abandoned (no result after 90 seconds). One instance never starts more than 3 a day whatever the store says. Edge case: an attempt claimed just before midnight UTC runs into the next day, which has its own 3, so a calendar day can see 4.
+- **The store fails closed.** If Blobs cannot be read (with strong consistency) or written within 2 seconds, the route answers 503 and does not call OpenAI: with the store down there are 0 generations.
+- Concurrent requests on one instance share one attempt. 15 second timeout (Netlify stops a function after 30), no automatic retries. A response that is not complete is discarded.
+- A per-address rate limit (10 requests per 10 minutes) in front of every store read and every generation, keyed on the address Netlify reports. A client-sent `X-Forwarded-For` is ignored; without Netlify's header all callers share one allowance. An insight the instance already holds in memory is served before the limit, since that costs nothing.
 
 The rate limit, like the limits on the quotes and news routes, is held in memory per server instance. On serverless hosting it resets on cold starts and is not shared between instances, so it slows a single client down but is not a global limit. The bound on OpenAI cost is the store, not the rate limit. The route has no authentication.
 
-Without a Blobs environment (local development, `next start`) the same rules run in the memory of the one process. On a serverless host without Blobs the route answers 503 rather than rely on per-instance memory.
+Without a Blobs environment the AI route answers 503. For local development set `INSIGHT_STORE=memory` in `.env.local`: the same rules then run in the memory of the one process.
 
 ## Tech stack
 
