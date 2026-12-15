@@ -24,14 +24,16 @@ export const useAIInsight = () => {
     setError(null)
 
     try {
-      const content = await apiUtils.generateAIInsight()
-      const now = new Date()
+      // generatedAt is the server's time of generation: a cached insight keeps
+      // the time it was written, not the time of this click.
+      const { insight: content, generatedAt } =
+        await apiUtils.generateAIInsight()
       const expiresAt = dateUtils.getNextDayStart()
 
       const newInsight: AIInsight = {
         id: crypto.randomUUID(),
         content,
-        generatedAt: now.toISOString(),
+        generatedAt,
         expiresAt: expiresAt.toISOString(),
       }
 

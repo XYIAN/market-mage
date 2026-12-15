@@ -184,7 +184,10 @@ export const apiUtils = {
   // Generate (or fetch today's cached) AI market commentary.
   // Throws when the server cannot provide one, so callers never store an
   // error message as if it were an insight.
-  generateAIInsight: async (): Promise<string> => {
+  generateAIInsight: async (): Promise<{
+    insight: string
+    generatedAt: string
+  }> => {
     const response = await fetch('/api/ai-insight', {
       method: 'POST',
       headers: {
@@ -207,7 +210,10 @@ export const apiUtils = {
       throw new Error('The AI insight response was not in the expected format')
     }
 
-    return parsed.data.insight
+    return {
+      insight: parsed.data.insight,
+      generatedAt: parsed.data.generatedAt,
+    }
   },
 }
 

@@ -16,6 +16,27 @@ export const DEFAULT_OPENAI_MODEL = 'gpt-6.2-sol'
  */
 const REQUEST_TIMEOUT_MS = 15_000
 
+/**
+ * `max_output_tokens` covers the model's reasoning tokens as well as the
+ * visible text, so the budget is well above the ~300 tokens the text needs.
+ * A response that still runs out is rejected (see the status check below).
+ */
+const MAX_OUTPUT_TOKENS = 2000
+
+const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'] as const
+type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
+
+/**
+ * Reasoning effort sent with the request: `low` unless OPENAI_REASONING_EFFORT
+ * names another supported value. Set it to `off` to send no reasoning setting
+ * at all, for a model that rejects the parameter.
+ */
+export function getReasoningEffort(): ReasoningEffort | undefined {
+  const value = process.env.OPENAI_REASONING_EFFORT?.trim().toLowerCase()
+  if (value === 'off') return undefined
+  return REASONING_EFFORTS.find((effort) => effort === value) ?? 'low'
+}
+
 const INSTRUCTIONS = [
   'You write a short daily market commentary for a general audience, for educational purposes only.',
   'You do not have access to live market data: do not state current prices, index levels or news events as facts.',
@@ -62,15 +83,16 @@ export async function generateInsightText(): Promise<string> {
     timeout: REQUEST_TIMEOUT_MS,
   })
 
-  let outputText: string
+  const effort = getReasoningEffort()
+  let response: OpenAI.Responses.Response
   try {
-    const response = await client.responses.create({
+    response = await client.responses.create({
       model: getInsightModel(),
       instructions: INSTRUCTIONS,
       input: INPUT,
-      max_output_tokens: 600,
+      max_output_tokens: MAX_OUTPUT_TOKENS,
+      ...(effort ? { reasoning: { effort } } : {}),
     })
-    outputText = response.output_text
   } catch (error) {
     if (error instanceof OpenAI.APIConnectionTimeoutError) {
       throw new InsightError('timeout', 'OpenAI request timed out')
@@ -84,7 +106,16 @@ export async function generateInsightText(): Promise<string> {
     throw new InsightError('upstream', 'OpenAI request failed')
   }
 
-  const parsed = insightTextSchema.safeParse(outputText)
+  // Anything but a completed response (for example `incomplete`, when the
+  // token budget ran out) may be cut-off text: never store it.
+  if (response.status !== 'completed') {
+    throw new InsightError(
+      'invalid',
+      `OpenAI response was not completed (status: ${response.status ?? 'missing'})`
+    )
+  }
+
+  const parsed = insightTextSchema.safeParse(response.output_text)
   if (!parsed.success) {
     throw new InsightError('invalid', 'OpenAI returned an unusable insight')
   }
