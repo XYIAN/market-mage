@@ -1,10 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearProviderEnv } from '../helpers'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearProviderEnv, fakeBlobStore, never, type FakeBlobStore } from '../helpers'
 
 /**
  * The OpenAI SDK is replaced by a fake for every test: nothing here can reach
- * the real API. Each test imports a fresh copy of the route so the in-memory
- * limiter, daily cache and attempt counter start empty.
+ * the real API. `create` is the one upstream call, so its call count is the
+ * number of OpenAI requests the code would have paid for.
  */
 const create = vi.fn()
 
@@ -19,8 +19,17 @@ class FakeTimeoutError extends FakeAPIError {}
 
 const TEXT =
   'Markets are mixed today. Watch volume, keep positions small and stay diversified.'
+const completed = (text = TEXT) => ({ status: 'completed', output_text: text })
 
-async function loadRoute() {
+const constructed: Record<string, unknown>[] = []
+
+/**
+ * Imports a fresh copy of the route: a new function instance with empty
+ * memory. With `blobs` the instance uses that store, as on Netlify; several
+ * instances given the same store share it. Without it there is no Blobs
+ * environment and the route uses process memory, as in local dev.
+ */
+async function loadRoute(blobs?: FakeBlobStore) {
   vi.resetModules()
   vi.doMock('openai', () => {
     class OpenAI {
@@ -33,26 +42,41 @@ async function loadRoute() {
     }
     return { default: OpenAI }
   })
+  if (blobs) vi.doMock('@netlify/blobs', () => ({ getStore: () => blobs.store }))
+  else vi.doUnmock('@netlify/blobs')
   return import('@/app/api/ai-insight/route')
 }
 
-const constructed: Record<string, unknown>[] = []
-
+const URL = 'http://localhost/api/ai-insight'
 const post = (ip = '203.0.113.1') =>
-  new Request('http://localhost/api/ai-insight', {
-    method: 'POST',
-    headers: { 'x-forwarded-for': ip },
-  })
+  new Request(URL, { method: 'POST', headers: { 'x-nf-client-connection-ip': ip } })
 const get = (ip = '203.0.113.1') =>
-  new Request('http://localhost/api/ai-insight', {
-    headers: { 'x-forwarded-for': ip },
-  })
+  new Request(URL, { headers: { 'x-nf-client-connection-ip': ip } })
+
+const today = () => new Date().toISOString().slice(0, 10)
+const attemptKey = (n: number) => `${today()}.attempt-${n}`
+const storedInsight = () => ({
+  date: today(),
+  insight: TEXT,
+  generatedAt: `${today()}T06:00:00.000Z`,
+})
+const attempt = (n: number, status: string, ageMs = 0) => ({
+  date: today(),
+  attempt: n,
+  status,
+  claimedAt: new Date(Date.now() - ageMs).toISOString(),
+})
 
 beforeEach(() => {
   clearProviderEnv()
   create.mockReset()
   constructed.length = 0
   vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  vi.doUnmock('@netlify/blobs')
 })
 
 describe('POST /api/ai-insight', () => {
@@ -68,7 +92,7 @@ describe('POST /api/ai-insight', () => {
 
   it('generates once, validates the shape and includes the disclaimer', async () => {
     vi.stubEnv('OPENAI_API_KEY', 'test-key')
-    create.mockResolvedValue({ output_text: `  ${TEXT}  ` })
+    create.mockResolvedValue(completed(`  ${TEXT}  `))
     const { POST } = await loadRoute()
 
     const response = await POST(post())
@@ -83,7 +107,7 @@ describe('POST /api/ai-insight', () => {
 
   it('does not call OpenAI again for later requests the same day', async () => {
     vi.stubEnv('OPENAI_API_KEY', 'test-key')
-    create.mockResolvedValue({ output_text: TEXT })
+    create.mockResolvedValue(completed())
     const { POST } = await loadRoute()
 
     const first = await (await POST(post('203.0.113.1'))).json()
@@ -97,7 +121,7 @@ describe('POST /api/ai-insight', () => {
 
   it('shares one generation between concurrent requests', async () => {
     vi.stubEnv('OPENAI_API_KEY', 'test-key')
-    let release: (value: { output_text: string }) => void = () => {}
+    let release: (value: unknown) => void = () => {}
     create.mockReturnValue(
       new Promise((resolve) => {
         release = resolve
@@ -107,7 +131,7 @@ describe('POST /api/ai-insight', () => {
 
     const pending = [POST(post('203.0.113.1')), POST(post('203.0.113.2'))]
     await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1))
-    release({ output_text: TEXT })
+    release(completed())
     const responses = await Promise.all(pending)
 
     expect(responses.map((r) => r.status)).toEqual([200, 200])
@@ -117,7 +141,7 @@ describe('POST /api/ai-insight', () => {
   it('uses OPENAI_MODEL when set, a default otherwise, with a timeout and no retries', async () => {
     vi.stubEnv('OPENAI_API_KEY', 'test-key')
     vi.stubEnv('OPENAI_MODEL', 'my-model')
-    create.mockResolvedValue({ output_text: TEXT })
+    create.mockResolvedValue(completed())
     const { POST } = await loadRoute()
     await POST(post())
 
@@ -129,9 +153,36 @@ describe('POST /api/ai-insight', () => {
     expect(getInsightModel()).toBe(DEFAULT_OPENAI_MODEL)
   })
 
+  it('asks for low reasoning effort and leaves room for reasoning tokens', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'test-key')
+    create.mockResolvedValue(completed())
+    const { POST } = await loadRoute()
+    await POST(post())
+
+    expect(create.mock.calls[0][0]).toMatchObject({
+      reasoning: { effort: 'low' },
+      max_output_tokens: 2000,
+    })
+  })
+
+  it('lets OPENAI_REASONING_EFFORT change the effort or switch the setting off', async () => {
+    const { getReasoningEffort } = await import('@/lib/server/insight')
+    vi.stubEnv('OPENAI_REASONING_EFFORT', 'Minimal')
+    expect(getReasoningEffort()).toBe('minimal')
+    vi.stubEnv('OPENAI_REASONING_EFFORT', 'nonsense')
+    expect(getReasoningEffort()).toBe('low')
+
+    vi.stubEnv('OPENAI_API_KEY', 'test-key')
+    vi.stubEnv('OPENAI_REASONING_EFFORT', 'off')
+    create.mockResolvedValue(completed())
+    const { POST } = await loadRoute()
+    await POST(post())
+    expect(create.mock.calls[0][0]).not.toHaveProperty('reasoning')
+  })
+
   it('never tells the model to avoid disclaimers', async () => {
     vi.stubEnv('OPENAI_API_KEY', 'test-key')
-    create.mockResolvedValue({ output_text: TEXT })
+    create.mockResolvedValue(completed())
     const { POST } = await loadRoute()
     await POST(post())
 
@@ -164,7 +215,20 @@ describe('POST /api/ai-insight', () => {
 
   it('rejects an empty or too-short model answer instead of storing it', async () => {
     vi.stubEnv('OPENAI_API_KEY', 'test-key')
-    create.mockResolvedValue({ output_text: '   ' })
+    create.mockResolvedValue(completed('   '))
+    const { POST, GET } = await loadRoute()
+
+    expect((await POST(post())).status).toBe(502)
+    expect((await GET(get())).status).toBe(404)
+  })
+
+  it.each([
+    ['incomplete', { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }],
+    ['failed', { status: 'failed' }],
+    ['missing', {}],
+  ])('rejects a response whose status is %s, even with usable text', async (_name, extra) => {
+    vi.stubEnv('OPENAI_API_KEY', 'test-key')
+    create.mockResolvedValue({ output_text: TEXT, ...extra })
     const { POST, GET } = await loadRoute()
 
     expect((await POST(post())).status).toBe(502)
@@ -179,8 +243,10 @@ describe('POST /api/ai-insight', () => {
     expect(text).not.toContain('test-key')
     expect(text).toContain('Failed to generate AI insight')
   })
+})
 
-  it('rate-limits one address: 10 requests per window, then 429', async () => {
+describe('rate limit on /api/ai-insight', () => {
+  it('allows one address 10 requests per window, then answers 429', async () => {
     const { POST } = await loadRoute()
     const statuses: number[] = []
     for (let i = 0; i < 12; i++) statuses.push((await POST(post('198.51.100.9'))).status)
@@ -189,6 +255,38 @@ describe('POST /api/ai-insight', () => {
     expect(statuses.slice(10)).toEqual([429, 429])
     const blocked = await POST(post('198.51.100.9'))
     expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0)
+  })
+
+  it('keys on the Netlify address, whatever x-forwarded-for says', async () => {
+    const { POST } = await loadRoute()
+    const statuses: number[] = []
+    for (let i = 0; i < 12; i++) {
+      const request = new Request(URL, {
+        method: 'POST',
+        headers: {
+          'x-nf-client-connection-ip': '198.51.100.9',
+          'x-forwarded-for': `10.0.${i}.1`,
+        },
+      })
+      statuses.push((await POST(request)).status)
+    }
+    expect(statuses.slice(10)).toEqual([429, 429])
+    // Another real address has its own allowance.
+    expect((await POST(post('198.51.100.10'))).status).toBe(503)
+  })
+
+  it('puts callers without the Netlify header in one bucket, so a spoofed x-forwarded-for does not help', async () => {
+    const { POST } = await loadRoute()
+    const statuses: number[] = []
+    for (let i = 0; i < 12; i++) {
+      const request = new Request(URL, {
+        method: 'POST',
+        headers: { 'x-forwarded-for': `10.0.${i}.1` },
+      })
+      statuses.push((await POST(request)).status)
+    }
+    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(503))
+    expect(statuses.slice(10)).toEqual([429, 429])
   })
 })
 
@@ -204,7 +302,7 @@ describe('GET /api/ai-insight', () => {
 
   it("returns today's insight once it exists", async () => {
     vi.stubEnv('OPENAI_API_KEY', 'test-key')
-    create.mockResolvedValue({ output_text: TEXT })
+    create.mockResolvedValue(completed())
     const { GET, POST } = await loadRoute()
     await POST(post())
 
@@ -213,119 +311,265 @@ describe('GET /api/ai-insight', () => {
     expect(await response.json()).toMatchObject({ insight: TEXT, cached: true })
     expect(response.headers.get('x-insight-store')).toBe('memory')
   })
+
+  it.each([
+    ['an empty generatedAt', { generatedAt: '' }],
+    ['a non-string generatedAt', { generatedAt: 42 }],
+    ['an empty insight', { insight: '' }],
+    ["another day's date", { date: '2000-01-01' }],
+  ])('treats a stored record with %s as missing, not as a 500', async (_name, broken) => {
+    const blobs = fakeBlobStore({ [today()]: { ...storedInsight(), ...broken } })
+    const { GET } = await loadRoute(blobs)
+    const response = await GET(get())
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ insight: null })
+  })
 })
 
-describe('insight store on Netlify Blobs', () => {
-  it('reads an insight another instance stored, without calling OpenAI', async () => {
+describe('shared store (Netlify Blobs): one generation per day for all instances', () => {
+  beforeEach(() => {
     vi.stubEnv('OPENAI_API_KEY', 'test-key')
-    vi.resetModules()
-    const today = new Date().toISOString().slice(0, 10)
-    const blobs = new Map<string, unknown>([
-      [today, { date: today, insight: TEXT, generatedAt: `${today}T06:00:00.000Z` }],
-    ])
-    vi.doMock('@netlify/blobs', () => ({
-      getStore: () => ({
-        get: async (key: string) => blobs.get(key) ?? null,
-        setJSON: async (key: string, value: unknown) => void blobs.set(key, value),
-      }),
-    }))
-    const { POST } = await loadRouteKeepingMocks()
+  })
+
+  it('reads an insight another instance stored, without calling OpenAI', async () => {
+    const blobs = fakeBlobStore({ [today()]: storedInsight() })
+    const { POST } = await loadRoute(blobs)
 
     const response = await POST(post())
 
     expect(await response.json()).toMatchObject({ insight: TEXT, cached: true })
     expect(response.headers.get('x-insight-store')).toBe('blobs')
     expect(create).not.toHaveBeenCalled()
-    vi.doUnmock('@netlify/blobs')
+    expect(blobs.writes).toEqual([])
   })
 
-  it('writes a new insight to the store', async () => {
-    vi.stubEnv('OPENAI_API_KEY', 'test-key')
-    vi.resetModules()
-    const blobs = new Map<string, unknown>()
-    vi.doMock('@netlify/blobs', () => ({
-      getStore: () => ({
-        get: async (key: string) => blobs.get(key) ?? null,
-        setJSON: async (key: string, value: unknown) => void blobs.set(key, value),
-      }),
-    }))
-    create.mockResolvedValue({ output_text: TEXT })
-    const { POST } = await loadRouteKeepingMocks()
+  it('claims the day with a create-only write before calling OpenAI, then stores the insight', async () => {
+    const blobs = fakeBlobStore()
+    create.mockImplementation(async () => {
+      // By the time OpenAI is called, the claim is already in the store.
+      expect(blobs.read(attemptKey(1))).toMatchObject({ status: 'generating' })
+      return completed()
+    })
+    const { POST } = await loadRoute(blobs)
 
-    await POST(post())
+    expect((await POST(post())).status).toBe(200)
 
-    const today = new Date().toISOString().slice(0, 10)
-    expect(blobs.get(today)).toMatchObject({ date: today, insight: TEXT })
-    vi.doUnmock('@netlify/blobs')
+    expect(blobs.writes[0]).toEqual({ key: attemptKey(1), onlyIfNew: true })
+    expect(blobs.read(today())).toMatchObject({ date: today(), insight: TEXT })
+    expect(blobs.read(attemptKey(1))).toMatchObject({ status: 'done' })
+    expect(create).toHaveBeenCalledTimes(1)
   })
-})
 
-describe('insight store when Netlify Blobs misbehaves', () => {
-  it('gives up on a hanging store after 2 s, serves from memory and stops asking', async () => {
-    vi.stubEnv('OPENAI_API_KEY', 'test-key')
-    vi.resetModules()
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const storeGet = vi.fn(() => new Promise(() => {})) // never settles
-    const setJSON = vi.fn(() => new Promise(() => {}))
-    vi.doMock('@netlify/blobs', () => ({ getStore: () => ({ get: storeGet, setJSON }) }))
-    create.mockResolvedValue({ output_text: TEXT })
-    const { GET, POST } = await loadRouteKeepingMocks()
+  it('lets only one of two instances generate; the other is told to come back', async () => {
+    const blobs = fakeBlobStore()
+    let release: (value: unknown) => void = () => {}
+    create.mockReturnValue(
+      new Promise((resolve) => {
+        release = resolve
+      })
+    )
 
-    vi.useFakeTimers()
-    try {
-      const pending = GET(get())
-      await vi.advanceTimersByTimeAsync(2_000)
-      const first = await pending
-      expect(first.status).toBe(404)
-      expect(first.headers.get('x-insight-store')).toBe('memory')
+    const first = await loadRoute(blobs)
+    const generating = first.POST(post('203.0.113.1'))
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1))
 
-      // Blobs is now skipped: these answer without waiting and without new store calls.
-      const generated = await POST(post())
-      expect(await generated.json()).toMatchObject({ insight: TEXT, cached: false })
-      expect((await GET(get())).status).toBe(200)
-      expect(storeGet).toHaveBeenCalledTimes(1)
-      expect(setJSON).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
-      vi.doUnmock('@netlify/blobs')
+    const second = await loadRoute(blobs)
+    const waiting = await second.POST(post('203.0.113.2'))
+    expect(waiting.status).toBe(503)
+    expect((await waiting.json()).error).toMatch(/being generated/)
+    expect(waiting.headers.get('retry-after')).toBe('15')
+
+    release(completed())
+    expect((await generating).status).toBe(200)
+
+    const third = await loadRoute(blobs)
+    const cached = await third.POST(post('203.0.113.3'))
+    expect(await cached.json()).toMatchObject({ insight: TEXT, cached: true })
+    expect(create).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not generate when another instance wins the create-only write', async () => {
+    const blobs = fakeBlobStore()
+    // The key appears between this instance's read and its write.
+    blobs.onSet = (key) => {
+      if (key === attemptKey(1) && !blobs.read(key)) blobs.put(key, attempt(1, 'generating'))
     }
-  })
-
-  it('falls back to memory when the store rejects', async () => {
-    vi.stubEnv('OPENAI_API_KEY', 'test-key')
-    vi.resetModules()
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    vi.doMock('@netlify/blobs', () => ({
-      getStore: () => ({
-        get: async () => {
-          throw new Error('store down')
-        },
-        setJSON: async () => {
-          throw new Error('store down')
-        },
-      }),
-    }))
-    create.mockResolvedValue({ output_text: TEXT })
-    const { POST } = await loadRouteKeepingMocks()
+    const { POST } = await loadRoute(blobs)
 
     const response = await POST(post())
 
-    expect(response.status).toBe(200)
-    expect(response.headers.get('x-insight-store')).toBe('memory')
+    expect(response.status).toBe(503)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('counts attempts in the store: three failures across three instances, then no more calls', async () => {
+    const blobs = fakeBlobStore()
+    create.mockRejectedValue(new FakeAPIError('boom', 500))
+
+    const statuses: number[] = []
+    for (let instance = 0; instance < 5; instance++) {
+      const { POST } = await loadRoute(blobs)
+      statuses.push((await POST(post())).status)
+    }
+
+    expect(statuses).toEqual([502, 502, 502, 503, 503])
+    expect(create).toHaveBeenCalledTimes(3)
+    expect(blobs.read(attemptKey(3))).toMatchObject({ status: 'failed' })
+    expect(blobs.read(`${today()}.attempt-4`)).toBeUndefined()
+  })
+
+  it('waits while a claim is fresh and takes over once it is abandoned', async () => {
+    create.mockResolvedValue(completed())
+
+    const fresh = fakeBlobStore({ [attemptKey(1)]: attempt(1, 'generating', 60_000) })
+    expect((await (await loadRoute(fresh)).POST(post())).status).toBe(503)
+    expect(create).not.toHaveBeenCalled()
+
+    // After 90 s the instance that claimed it is presumed gone.
+    const abandoned = fakeBlobStore({ [attemptKey(1)]: attempt(1, 'generating', 91_000) })
+    expect((await (await loadRoute(abandoned)).POST(post())).status).toBe(200)
     expect(create).toHaveBeenCalledTimes(1)
-    vi.doUnmock('@netlify/blobs')
+    expect(abandoned.read(attemptKey(2))).toMatchObject({ status: 'done' })
+  })
+
+  it('does not reopen the day when all three attempts were abandoned', async () => {
+    const blobs = fakeBlobStore({
+      [attemptKey(1)]: attempt(1, 'generating', 600_000),
+      [attemptKey(2)]: attempt(2, 'failed', 400_000),
+      [attemptKey(3)]: attempt(3, 'generating', 200_000),
+    })
+    const { POST } = await loadRoute(blobs)
+
+    const response = await POST(post())
+
+    expect(response.status).toBe(503)
+    expect(response.headers.get('retry-after')).toBe('3600')
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['done but the insight is not visible yet', attempt(1, 'done', 600_000)],
+    ['not readable', { hello: 'world' }],
+    ['dated in a way that cannot be parsed', { ...attempt(1, 'generating'), claimedAt: 'x' }],
+  ])('does not generate when the attempt record is %s', async (_name, record) => {
+    const blobs = fakeBlobStore({ [attemptKey(1)]: record })
+    const { POST } = await loadRoute(blobs)
+    expect((await POST(post())).status).toBe(503)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('keeps serving a generated insight from memory when storing it fails', async () => {
+    const blobs = fakeBlobStore()
+    blobs.onSet = (key) => {
+      if (key === today()) throw new Error('store down')
+    }
+    create.mockResolvedValue(completed())
+    const { POST, GET } = await loadRoute(blobs)
+
+    expect((await POST(post())).status).toBe(200)
+    expect(await (await POST(post())).json()).toMatchObject({ insight: TEXT, cached: true })
+    expect((await GET(get())).status).toBe(200)
+    expect(create).toHaveBeenCalledTimes(1)
+
+    // A second instance sees a live claim and does not generate either.
+    const second = await loadRoute(blobs)
+    expect((await second.POST(post())).status).toBe(503)
+    expect(create).toHaveBeenCalledTimes(1)
   })
 })
 
-/** Like loadRoute, but without resetting the module registry (keeps a blobs mock). */
-async function loadRouteKeepingMocks() {
-  vi.doMock('openai', () => {
-    class OpenAI {
-      static APIError = FakeAPIError
-      static APIConnectionTimeoutError = FakeTimeoutError
-      responses = { create }
-    }
-    return { default: OpenAI }
+describe('the store fails closed: no answer from the store, no OpenAI call', () => {
+  beforeEach(() => {
+    vi.stubEnv('OPENAI_API_KEY', 'test-key')
+    create.mockResolvedValue(completed())
   })
-  return import('@/app/api/ai-insight/route')
-}
+
+  it("answers 503 when the read fails, even though today's insight exists", async () => {
+    const blobs = fakeBlobStore({ [today()]: storedInsight() })
+    blobs.onGet = () => {
+      throw new Error('store answered 500')
+    }
+    const { POST, GET } = await loadRoute(blobs)
+
+    const response = await POST(post())
+
+    expect(response.status).toBe(503)
+    expect(response.headers.get('x-insight-store')).toBe('unavailable')
+    expect(response.headers.get('retry-after')).toBe('60')
+    expect((await GET(get())).status).toBe(503)
+    expect(create).not.toHaveBeenCalled()
+    expect(blobs.writes).toEqual([])
+  })
+
+  it('gives up on a hanging read after 2 s with 503, then stops asking the store for a while', async () => {
+    const blobs = fakeBlobStore({ [today()]: storedInsight() })
+    blobs.onGet = never
+    const { POST, GET } = await loadRoute(blobs)
+
+    vi.useFakeTimers()
+    try {
+      const pending = POST(post())
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect((await pending).status).toBe(503)
+
+      // Answered at once, without another store call.
+      expect((await POST(post())).status).toBe(503)
+      expect((await GET(get())).status).toBe(503)
+      expect(blobs.reads).toHaveLength(1)
+
+      // Half a minute later the store is asked again, and works.
+      blobs.onGet = undefined
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect((await POST(post())).status).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('answers 503 on every new instance while reads fail, with zero OpenAI calls', async () => {
+    const blobs = fakeBlobStore()
+    blobs.onGet = () => {
+      throw new Error('store answered 500')
+    }
+    for (let instance = 0; instance < 4; instance++) {
+      const { POST } = await loadRoute(blobs)
+      expect((await POST(post())).status).toBe(503)
+    }
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('does not generate when the claim cannot be written (hang or error)', async () => {
+    const hanging = fakeBlobStore()
+    hanging.onSet = never
+    const first = await loadRoute(hanging)
+    vi.useFakeTimers()
+    try {
+      const pending = first.POST(post())
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect((await pending).status).toBe(503)
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const failing = fakeBlobStore()
+    failing.onSet = () => {
+      throw new Error('store answered 500')
+    }
+    for (let instance = 0; instance < 3; instance++) {
+      const { POST } = await loadRoute(failing)
+      expect((await POST(post())).status).toBe(503)
+    }
+
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('refuses to use process memory on a serverless host that has no Blobs environment', async () => {
+    vi.stubEnv('AWS_LAMBDA_FUNCTION_NAME', 'server-handler')
+    const { POST, GET } = await loadRoute()
+
+    expect((await POST(post())).status).toBe(503)
+    expect((await GET(get())).status).toBe(503)
+    expect(create).not.toHaveBeenCalled()
+  })
+})

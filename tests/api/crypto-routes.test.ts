@@ -54,3 +54,28 @@ describe.each(routes)('GET /api/crypto ($name)', ({ call, host }) => {
     expect((await call()).status).toBe(500)
   })
 })
+
+describe('GET /api/crypto/coinbase/ticker/[productId]', () => {
+  const ticker = (productId: string) =>
+    coinbaseTicker(new NextRequest('http://localhost/api/crypto/coinbase/ticker/x'), {
+      params: Promise.resolve({ productId }),
+    })
+
+  it.each(['../../accounts', 'BTC-USD/../../accounts', 'BTC-USD?x=1', 'BTC', 'BTC_USD', ''])(
+    'rejects %j with 400 and calls nobody',
+    async (productId) => {
+      const fetchMock = mockFetch(() => jsonResponse({}))
+      const response = await ticker(productId)
+      expect(response.status).toBe(400)
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
+  )
+
+  it('accepts a lower-case id and sends it upper-case', async () => {
+    const fetchMock = mockFetch(() => jsonResponse({ price: '1' }))
+    expect((await ticker('eth-usd')).status).toBe(200)
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      'https://api.exchange.coinbase.com/products/ETH-USD/ticker'
+    )
+  })
+})

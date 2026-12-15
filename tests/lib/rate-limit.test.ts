@@ -39,7 +39,7 @@ describe('getClientIp', () => {
   const request = (headers: Record<string, string>) =>
     new Request('http://localhost/', { headers })
 
-  it('prefers the Netlify connection address', () => {
+  it('uses the Netlify connection address and ignores x-forwarded-for', () => {
     expect(
       getClientIp(
         request({
@@ -50,10 +50,13 @@ describe('getClientIp', () => {
     ).toBe('203.0.113.7')
   })
 
-  it('uses the first forwarded address otherwise', () => {
+  it('never trusts a client-sent x-forwarded-for', () => {
     expect(getClientIp(request({ 'x-forwarded-for': '198.51.100.1, 10.0.0.1' }))).toBe(
-      '198.51.100.1'
+      'unknown'
     )
+    expect(
+      getClientIp(request({ 'x-nf-client-connection-ip': ' ', 'x-forwarded-for': '198.51.100.1' }))
+    ).toBe('unknown')
   })
 
   it('falls back to "unknown"', () => {

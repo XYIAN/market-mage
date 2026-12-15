@@ -29,6 +29,22 @@ describe('fetchQuotes (browser → own API)', () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe('/api/market/quotes?symbols=AAPL%2CMSFT')
   })
 
+  it('splits a long list into requests of at most 10 symbols', async () => {
+    const symbols = Array.from({ length: 23 }, (_, i) => `S${String(i).padStart(2, '0')}`)
+    const fetchMock = mockFetch((url) => {
+      const list = decodeURIComponent(url.split('symbols=')[1]).split(',')
+      return jsonResponse({ quotes: list.map((symbol) => ({ symbol })) })
+    })
+
+    const quotes = await fetchQuotes(symbols)
+
+    const sizes = fetchMock.mock.calls.map(
+      ([url]) => decodeURIComponent(String(url).split('symbols=')[1]).split(',').length
+    )
+    expect(sizes).toEqual([10, 10, 3])
+    expect(quotes.map((q) => q.symbol)).toEqual(symbols)
+  })
+
   it('does not call anything for an empty list', async () => {
     const fetchMock = mockFetch(() => jsonResponse({}))
     expect(await fetchQuotes([])).toEqual([])
@@ -88,7 +104,7 @@ describe('apiUtils', () => {
     expect(fallback[0].id).toBe('mock-1')
   })
 
-  it('generateAIInsight returns the validated insight', async () => {
+  it('generateAIInsight returns the validated insight with the server time', async () => {
     mockFetch(() =>
       jsonResponse({
         insight: 'Some commentary.',
@@ -97,7 +113,10 @@ describe('apiUtils', () => {
         disclaimer: 'Not financial advice.',
       })
     )
-    expect(await apiUtils.generateAIInsight()).toBe('Some commentary.')
+    expect(await apiUtils.generateAIInsight()).toEqual({
+      insight: 'Some commentary.',
+      generatedAt: '2026-12-15T00:00:00.000Z',
+    })
   })
 
   it('generateAIInsight throws the server message instead of returning filler text', async () => {

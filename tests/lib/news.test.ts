@@ -86,4 +86,50 @@ describe('getBusinessNews', () => {
     mockFetch(() => jsonResponse({ status: 'error' }, 401))
     await expect(getBusinessNews()).rejects.toThrow('NewsAPI responded 401')
   })
+
+  it('does not call NewsAPI again right after a failure', async () => {
+    vi.stubEnv('NEWS_API_KEY', 'news-test')
+    vi.useFakeTimers()
+    try {
+      const fetchMock = mockFetch(() => jsonResponse({ status: 'error' }, 500))
+      await expect(getBusinessNews()).rejects.toThrow('NewsAPI responded 500')
+      await expect(getBusinessNews()).rejects.toThrow('paused')
+      await expect(getBusinessNews()).rejects.toThrow('paused')
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      // Two minutes later it is tried again.
+      vi.advanceTimersByTime(2 * 60 * 1000 + 1)
+      mockFetch(() => jsonResponse({ articles: [article] }))
+      expect((await getBusinessNews()).articles).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stays away for 15 minutes after a 429', async () => {
+    vi.stubEnv('NEWS_API_KEY', 'news-test')
+    vi.useFakeTimers()
+    try {
+      const fetchMock = mockFetch(() => jsonResponse({ status: 'error' }, 429))
+      await expect(getBusinessNews()).rejects.toThrow('NewsAPI responded 429')
+      vi.advanceTimersByTime(14 * 60 * 1000)
+      await expect(getBusinessNews()).rejects.toThrow('paused')
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(60 * 1000 + 1)
+      await expect(getBusinessNews()).rejects.toThrow('NewsAPI responded 429')
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('pauses after a network failure too', async () => {
+    vi.stubEnv('NEWS_API_KEY', 'news-test')
+    const fetchMock = mockFetch(() => {
+      throw new TypeError('fetch failed')
+    })
+    await expect(getBusinessNews()).rejects.toThrow('fetch failed')
+    await expect(getBusinessNews()).rejects.toThrow('paused')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })

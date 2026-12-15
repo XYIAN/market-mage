@@ -25,6 +25,15 @@ describe('getProviderKey', () => {
     expect(getProviderKey('POLYGON_API_KEY')).toBe('new')
   })
 
+  it('does not let a blank server-only value hide the old name', () => {
+    vi.stubEnv('FINNHUB_API_KEY', '')
+    vi.stubEnv('NEXT_PUBLIC_FINNHUB_API_KEY', 'legacy')
+    expect(getProviderKey('FINNHUB_API_KEY')).toBe('legacy')
+
+    vi.stubEnv('FINNHUB_API_KEY', '   ')
+    expect(getProviderKey('FINNHUB_API_KEY')).toBe('legacy')
+  })
+
   it('treats the "demo" placeholder as not configured', () => {
     vi.stubEnv('FINNHUB_API_KEY', 'demo')
     expect(getProviderKey('FINNHUB_API_KEY')).toBeUndefined()

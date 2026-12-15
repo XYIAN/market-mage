@@ -9,7 +9,7 @@ async function loadRoutes() {
 }
 
 const request = (path: string, ip = '203.0.113.1') =>
-  new Request(`http://localhost${path}`, { headers: { 'x-forwarded-for': ip } })
+  new Request(`http://localhost${path}`, { headers: { 'x-nf-client-connection-ip': ip } })
 
 beforeEach(() => {
   clearProviderEnv()
@@ -48,6 +48,38 @@ describe('GET /api/market/quotes', () => {
     ])
     expect(response.headers.get('cache-control')).toContain('s-maxage=60')
     expect(text).not.toContain('finnhub-test')
+  })
+
+  it('does not let the CDN cache an empty answer', async () => {
+    vi.stubEnv('FINNHUB_API_KEY', 'finnhub-test')
+    mockFetch(() => jsonResponse({ c: 0, pc: 0 }))
+    const { quotes } = await loadRoutes()
+
+    const response = await quotes(request('/api/market/quotes?symbols=ZZZZ'))
+
+    expect(await response.json()).toEqual({ configured: true, quotes: [] })
+    expect(response.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it('rejects more than 10 symbols', async () => {
+    const { quotes } = await loadRoutes()
+    const eleven = 'A,B,C,D,E,F,G,H,I,J,K'
+    expect((await quotes(request(`/api/market/quotes?symbols=${eleven}`))).status).toBe(400)
+  })
+
+  it('cannot be dodged by rotating x-forwarded-for', async () => {
+    const { quotes } = await loadRoutes()
+    let last = 200
+    for (let i = 0; i < 61; i++) {
+      last = (
+        await quotes(
+          new Request('http://localhost/api/market/quotes?symbols=AAPL', {
+            headers: { 'x-forwarded-for': `10.0.${i}.1` },
+          })
+        )
+      ).status
+    }
+    expect(last).toBe(429)
   })
 
   it('rate-limits one address', async () => {
