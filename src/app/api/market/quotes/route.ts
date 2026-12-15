@@ -28,11 +28,13 @@ export async function GET(request: Request) {
     const result = await getQuotes(symbols)
     return NextResponse.json(result, {
       headers: {
-        // Lets the CDN absorb repeat requests for the same symbol list. An
-        // empty answer is never cached: it may only mean a provider hiccup.
+        // Browser cache only. A shared (CDN) cache must not store this: on
+        // Netlify the cache key for route handlers leaves out the query
+        // string, so one symbol list would be served for another. An empty
+        // answer is not cached at all: it may only mean a provider hiccup.
         'Cache-Control':
           result.configured && result.quotes.length > 0
-            ? 'public, max-age=0, s-maxage=60, stale-while-revalidate=120'
+            ? 'private, max-age=60'
             : 'no-store',
       },
     })
