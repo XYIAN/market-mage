@@ -1,54 +1,121 @@
 import { NextResponse } from 'next/server'
+import { generateInsightText, isInsightConfigured } from '@/lib/server/insight'
+import {
+  lastInsightStoreKind,
+  readInsight,
+  utcDay,
+  writeInsight,
+  type StoredInsight,
+} from '@/lib/server/insight-store'
+import { createRateLimiter, getClientIp } from '@/lib/server/rate-limit'
 
-export async function POST() {
-	try {
-		if (!process.env.OPENAI_API_KEY) {
-			return NextResponse.json(
-				{ error: 'OpenAI API key not configured' },
-				{ status: 500 }
-			)
-		}
+export const dynamic = 'force-dynamic'
 
-		// Only import OpenAI if API key is available
-		const { default: OpenAI } = await import('openai')
-		
-		const openai = new OpenAI({
-			apiKey: process.env.OPENAI_API_KEY
-		})
+/**
+ * Cost controls for the one route that spends OpenAI credits:
+ *
+ * 1. One insight per UTC day, shared by every caller (see insight-store.ts).
+ *    Once it exists, requests are answered from the store.
+ * 2. Concurrent requests share a single in-flight generation.
+ * 3. A per-instance cap on generation attempts per day, so repeated upstream
+ *    failures cannot turn every request into an OpenAI call.
+ * 4. A per-IP limiter. It is per instance and in memory (see rate-limit.ts),
+ *    so it is a speed bump, not a global limit.
+ */
+const limiter = createRateLimiter({ limit: 10, windowMs: 10 * 60 * 1000 })
+const MAX_ATTEMPTS_PER_DAY = 3
 
-		const prompt = `You are a financial analyst and trading expert. Provide a concise, actionable trading insight for today's market. Focus on:
+let inFlight: Promise<StoredInsight> | null = null
+let attempts = { date: '', count: 0 }
 
-1. Current market sentiment and key trends
-2. Potential opportunities or risks to watch
-3. Specific actionable advice for retail investors
-4. Keep it under 200 words and make it engaging
+function tooManyRequests(retryAfterSeconds: number) {
+  return NextResponse.json(
+    { error: 'Too many requests. Please try again later.' },
+    { status: 429, headers: { 'Retry-After': String(retryAfterSeconds) } }
+  )
+}
 
-Format your response as a clear, professional trading insight that would be valuable for daily trading decisions.`
+function insightResponse(stored: StoredInsight, cached: boolean) {
+  return NextResponse.json(
+    { insight: stored.insight, generatedAt: stored.generatedAt, cached },
+    {
+      headers: {
+        'Cache-Control': 'no-store',
+        'X-Insight-Store': lastInsightStoreKind(),
+      },
+    }
+  )
+}
 
-		const completion = await openai.chat.completions.create({
-			model: 'gpt-3.5-turbo',
-			messages: [
-				{
-					role: 'system',
-					content: 'You are a professional financial analyst providing daily trading insights. Be concise, actionable, and avoid making specific price predictions or financial advice disclaimers.'
-				},
-				{
-					role: 'user',
-					content: prompt
-				}
-			],
-			max_tokens: 300,
-			temperature: 0.7
-		})
+async function generateAndStore(date: string): Promise<StoredInsight> {
+  const stored: StoredInsight = {
+    date,
+    insight: await generateInsightText(),
+    generatedAt: new Date().toISOString(),
+  }
+  await writeInsight(stored)
+  return stored
+}
 
-		const insight = completion.choices[0]?.message?.content || 'Unable to generate insight at this time.'
+/** Returns today's insight if one has been generated. Never calls OpenAI. */
+export async function GET(request: Request) {
+  const rate = limiter.check(getClientIp(request))
+  if (!rate.allowed) return tooManyRequests(rate.retryAfterSeconds)
 
-		return NextResponse.json({ insight })
-	} catch (error) {
-		console.error('Error generating AI insight:', error)
-		return NextResponse.json(
-			{ error: 'Failed to generate AI insight' },
-			{ status: 500 }
-		)
-	}
-} 
+  const stored = await readInsight(utcDay())
+  if (stored) return insightResponse(stored, true)
+  return NextResponse.json(
+    { insight: null },
+    {
+      status: 404,
+      headers: {
+        'Cache-Control': 'no-store',
+        'X-Insight-Store': lastInsightStoreKind(),
+      },
+    }
+  )
+}
+
+/** Returns today's insight, generating it on the first request of the day. */
+export async function POST(request: Request) {
+  const rate = limiter.check(getClientIp(request))
+  if (!rate.allowed) return tooManyRequests(rate.retryAfterSeconds)
+
+  const today = utcDay()
+  try {
+    const stored = await readInsight(today)
+    if (stored) return insightResponse(stored, true)
+
+    if (!isInsightConfigured()) {
+      return NextResponse.json(
+        { error: 'AI insights are not configured on this server' },
+        { status: 503 }
+      )
+    }
+
+    if (!inFlight) {
+      if (attempts.date !== today) attempts = { date: today, count: 0 }
+      if (attempts.count >= MAX_ATTEMPTS_PER_DAY) {
+        return NextResponse.json(
+          { error: 'AI insight is unavailable right now. Please try again later.' },
+          { status: 503, headers: { 'Retry-After': '3600' } }
+        )
+      }
+      attempts.count += 1
+      inFlight = generateAndStore(today).finally(() => {
+        inFlight = null
+      })
+    }
+
+    return insightResponse(await inFlight, false)
+  } catch (error) {
+    console.error(
+      'Error generating AI insight:',
+      error instanceof Error ? error.message : 'unknown error'
+    )
+    return NextResponse.json(
+      { error: 'Failed to generate AI insight' },
+      { status: 502 }
+    )
+  }
+}

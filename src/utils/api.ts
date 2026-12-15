@@ -1,31 +1,18 @@
-import { StockData, CryptoData, NewsItem, NewsApiResponse } from '@/types'
+import { StockData, CryptoData, NewsItem } from '@/types'
 
-// Using multiple APIs for better data coverage
-const POLYGON_API_KEY = process.env.NEXT_PUBLIC_POLYGON_API_KEY || 'demo'
-const FINNHUB_API_KEY = process.env.NEXT_PUBLIC_FINNHUB_API_KEY || 'demo'
-const NEWS_API_KEY = process.env.NEXT_PUBLIC_NEWS_API_KEY || 'demo'
+// Market data is fetched through this app's own route handlers
+// (/api/market/quotes, /api/news). The provider keys stay on the server.
 
 export const apiUtils = {
-  // Fetch stock data for multiple symbols using Finnhub and Polygon only
+  // Fetch stock data for multiple symbols through the server-side quotes route
   fetchStockData: async (symbols: string[]): Promise<StockData[]> => {
     try {
-      // Try Polygon.io first (better rate limits)
-      if (POLYGON_API_KEY !== 'demo') {
-        const polygonData = await fetchFromPolygon(symbols)
-        if (polygonData.length > 0) {
-          return polygonData
-        }
+      const quotes = await fetchQuotes(symbols)
+      if (quotes.length > 0) {
+        return quotes
       }
 
-      // Fallback to Finnhub
-      if (FINNHUB_API_KEY !== 'demo') {
-        const finnhubData = await fetchFromFinnhub(symbols)
-        if (finnhubData.length > 0) {
-          return finnhubData
-        }
-      }
-
-      // Final fallback to mock data
+      // No provider configured or no data returned: fall back to mock data
       return generateMockStockData(symbols)
     } catch (error) {
       console.error('Error fetching stock data:', error)
@@ -92,25 +79,19 @@ export const apiUtils = {
   // Fetch financial news
   fetchNews: async (): Promise<NewsItem[]> => {
     try {
-      const response = await fetch(
-        `https://newsapi.org/v2/top-headlines?country=us&category=business&apiKey=${NEWS_API_KEY}&pageSize=20`
-      )
+      const response = await fetch('/api/news')
 
       if (!response.ok) {
         throw new Error('Failed to fetch news')
       }
 
-      const data: NewsApiResponse = await response.json()
+      const data: { articles?: NewsItem[] } = await response.json()
 
-      return data.articles.map((article, index) => ({
-        id: `news-${index}`,
-        title: article.title,
-        description: article.description || 'No description available',
-        url: article.url,
-        publishedAt: article.publishedAt,
-        source: article.source.name,
-        sentiment: 'neutral',
-      }))
+      if (!data.articles || data.articles.length === 0) {
+        throw new Error('No news available')
+      }
+
+      return data.articles
     } catch (error) {
       console.error('Error fetching news:', error)
       // Return mock data if API fails - at least 8 stories
@@ -222,99 +203,25 @@ export const apiUtils = {
   },
 }
 
-// Helper function to fetch from Polygon.io
-async function fetchFromPolygon(symbols: string[]): Promise<StockData[]> {
-  try {
-    const promises = symbols.map(async (symbol) => {
-      const response = await fetch(
-        `https://api.polygon.io/v2/aggs/ticker/${symbol}/prev?adjusted=true&apiKey=${POLYGON_API_KEY}`
-      )
+// Fetches quotes from this app's server-side route (keys never reach the browser)
+export async function fetchQuotes(symbols: string[]): Promise<StockData[]> {
+  if (symbols.length === 0) return []
 
-      if (!response.ok) {
-        throw new Error(`Failed to fetch Polygon data for ${symbol}`)
-      }
+  // Sorted and de-duplicated so identical watchlists share one cached URL
+  const list = [...new Set(symbols.map((s) => s.trim().toUpperCase()))]
+    .filter(Boolean)
+    .sort()
+    .join(',')
+  const response = await fetch(
+    `/api/market/quotes?symbols=${encodeURIComponent(list)}`
+  )
 
-      const data = await response.json()
-
-      if (!data.results || data.results.length === 0) {
-        throw new Error(`No Polygon data available for ${symbol}`)
-      }
-
-      const result = data.results[0]
-      const currentPrice = result.c // Close price
-      const previousPrice = result.o // Open price
-      const change = currentPrice - previousPrice
-      const changePercent = (change / previousPrice) * 100
-
-      return {
-        symbol: symbol,
-        name: symbol, // Polygon doesn't provide company names in this endpoint
-        price: currentPrice,
-        change: change,
-        changePercent: changePercent,
-        volume: result.v, // Volume
-        lastUpdated: new Date().toISOString(),
-      }
-    })
-
-    const results = await Promise.allSettled(promises)
-    return results
-      .filter(
-        (result): result is PromiseFulfilledResult<StockData> =>
-          result.status === 'fulfilled'
-      )
-      .map((result) => result.value)
-  } catch (error) {
-    console.error('Error fetching from Polygon:', error)
-    return []
+  if (!response.ok) {
+    throw new Error(`Failed to fetch quotes: ${response.status}`)
   }
-}
 
-// Helper function to fetch from Finnhub
-async function fetchFromFinnhub(symbols: string[]): Promise<StockData[]> {
-  try {
-    const promises = symbols.map(async (symbol) => {
-      const response = await fetch(
-        `https://finnhub.io/api/v1/quote?symbol=${symbol}&token=${FINNHUB_API_KEY}`
-      )
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch Finnhub data for ${symbol}`)
-      }
-
-      const data = await response.json()
-
-      if (!data || data.error) {
-        throw new Error(`No Finnhub data available for ${symbol}`)
-      }
-
-      const currentPrice = data.c // Current price
-      const previousPrice = data.pc // Previous close price
-      const change = currentPrice - previousPrice
-      const changePercent = (change / previousPrice) * 100
-
-      return {
-        symbol: symbol,
-        name: symbol, // Finnhub doesn't provide company names in quote endpoint
-        price: currentPrice,
-        change: change,
-        changePercent: changePercent,
-        volume: data.v || 0, // Volume
-        lastUpdated: new Date().toISOString(),
-      }
-    })
-
-    const results = await Promise.allSettled(promises)
-    return results
-      .filter(
-        (result): result is PromiseFulfilledResult<StockData> =>
-          result.status === 'fulfilled'
-      )
-      .map((result) => result.value)
-  } catch (error) {
-    console.error('Error fetching from Finnhub:', error)
-    return []
-  }
+  const data: { quotes?: StockData[] } = await response.json()
+  return data.quotes ?? []
 }
 
 // Helper function to generate mock stock data
