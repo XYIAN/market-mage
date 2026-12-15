@@ -7,6 +7,7 @@ import { ProgressSpinner } from 'primereact/progressspinner'
 import { Toast } from 'primereact/toast'
 import { useRef } from 'react'
 import { useAIInsight } from '@/hooks/useAIInsight'
+import { InsightDisclaimer } from '@/components/common'
 
 export const AIOracle = () => {
   const {
@@ -24,15 +25,15 @@ export const AIOracle = () => {
   }, [loadInsight])
 
   const handleGenerateInsight = async () => {
-    try {
-      await generateInsight()
+    const generated = await generateInsight()
+    if (generated) {
       toast.current?.show({
         severity: 'success',
         summary: 'AI Insight Generated',
-        detail: 'Your daily trading insight has been generated successfully!',
+        detail: 'Your daily market commentary has been generated.',
         life: 3000,
       })
-    } catch {
+    } else {
       toast.current?.show({
         severity: 'error',
         summary: 'Error',
@@ -79,7 +80,8 @@ export const AIOracle = () => {
               <p className="text-sm text-primary-700 mb-2">
                 Generated: {new Date(insight.generatedAt).toLocaleString()}
               </p>
-              <p className="leading-relaxed">{insight.content}</p>
+              <p className="leading-relaxed text-primary-900">{insight.content}</p>
+              <InsightDisclaimer className="text-primary-700" />
             </div>
             {!canGenerateInsight() && (
               <p className="text-sm text-500">

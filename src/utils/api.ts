@@ -1,4 +1,5 @@
 import { StockData, CryptoData, NewsItem } from '@/types'
+import { insightResponseSchema } from '@/lib/insight-schema'
 
 // Market data is fetched through this app's own route handlers
 // (/api/market/quotes, /api/news). The provider keys stay on the server.
@@ -180,26 +181,33 @@ export const apiUtils = {
     }
   },
 
-  // Generate AI trading insight
+  // Generate (or fetch today's cached) AI market commentary.
+  // Throws when the server cannot provide one, so callers never store an
+  // error message as if it were an insight.
   generateAIInsight: async (): Promise<string> => {
-    try {
-      const response = await fetch('/api/ai-insight', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      })
+    const response = await fetch('/api/ai-insight', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    })
 
-      if (!response.ok) {
-        throw new Error('Failed to generate AI insight')
-      }
+    const body: unknown = await response.json().catch(() => null)
 
-      const data = await response.json()
-      return data.insight
-    } catch (error) {
-      console.error('Error generating AI insight:', error)
-      return 'Unable to generate AI insight at this time. Please try again later.'
+    if (!response.ok) {
+      const message =
+        body && typeof body === 'object' && 'error' in body
+          ? String((body as { error: unknown }).error)
+          : 'Failed to generate AI insight'
+      throw new Error(message)
     }
+
+    const parsed = insightResponseSchema.safeParse(body)
+    if (!parsed.success) {
+      throw new Error('The AI insight response was not in the expected format')
+    }
+
+    return parsed.data.insight
   },
 }
 

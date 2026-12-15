@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { Carousel, CarouselResponsiveOption } from 'primereact/carousel'
 import { useCoinbaseData } from '@/hooks/useCoinbaseData'
 import { InsightCard, InsightSkeleton } from './trading-insights'
+import { InsightDisclaimer } from '@/components/common'
 
 interface TradingInsight {
   id: string
@@ -124,6 +125,7 @@ export const TradingInsights = () => {
         itemTemplate={(insight) => <InsightCard insight={insight} />}
         className="custom-carousel"
       />
+      <InsightDisclaimer className="text-500 text-center" />
     </div>
   )
 }

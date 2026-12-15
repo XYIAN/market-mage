@@ -2,6 +2,7 @@ import { Card } from 'primereact/card'
 import { Tag } from 'primereact/tag'
 import { ProgressBar } from 'primereact/progressbar'
 import { Skeleton } from 'primereact/skeleton'
+import { InsightDisclaimer } from '@/components/common'
 
 interface PopularInsight {
   id: string
@@ -84,6 +85,7 @@ export function PopularInsights({ insights, loading }: PopularInsightsProps) {
     <div className="w-full">
       <div className="text-center mb-4">
         <h2 className="text-xl font-semibold">Popular Insights</h2>
+        <InsightDisclaimer />
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {insights.map((insight) => (

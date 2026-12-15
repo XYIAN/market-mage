@@ -18,7 +18,8 @@ export const useAIInsight = () => {
     }
   }, [])
 
-  const generateInsight = useCallback(async () => {
+  // Resolves to true when a new insight was stored, false when it failed
+  const generateInsight = useCallback(async (): Promise<boolean> => {
     setLoading(true)
     setError(null)
 
@@ -38,10 +39,12 @@ export const useAIInsight = () => {
       setInsight(newInsight)
 
       // Toast will be handled by the component using this hook
+      return true
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to generate AI insight'
       )
+      return false
     } finally {
       setLoading(false)
     }
