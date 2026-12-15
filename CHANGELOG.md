@@ -2,6 +2,37 @@
 
 All notable changes to this project will be documented in this file.
 
+> Note: the dated entries below were written before December 2026 and are kept as they were. Their dates and order do not match the git history (all commits on `main` up to 2.0.0 are from June 2025).
+
+## [Unreleased]
+
+### Security
+
+- Market-data API keys are read on the server only; the browser calls this app's own `/api/market/quotes` and `/api/news` routes instead of the providers
+- `/api/ai-insight` generates at most one insight per UTC day for the whole site (at most 3 OpenAI calls a day), refuses to generate when its store is unavailable, and rate-limits per address
+- The quotes and news routes remember unknown symbols and failures and limit calls to each provider
+- Next.js patched out of the December 2025 React Server Components advisory range; `npm audit` reports 0 vulnerabilities
+- CI fails if an API key value reaches the client bundle
+
+### Changed
+
+- Next.js 16.5, React 19.3, TypeScript 6.0, ESLint 10 (flat config), OpenAI SDK 7, zod 4
+- Node 26 pinned (`.nvmrc`, `netlify.toml`, CI); `engines.node >= 24`
+- PrimeReact 10.9.9, PrimeIcons 7.0.0 and PrimeFlex 3.3.1 pinned exactly
+- A single Tailwind CSS major (4.x); the unused v3 package and config are gone
+- The AI prompt no longer asks the model to avoid disclaimers; the model is set with `OPENAI_MODEL`
+
+### Added
+
+- "Not financial advice" notice wherever an insight is shown
+- `.env.example`, GitHub Actions CI, Dependabot, Vitest test suites
+- README rewritten: configuration, API routes, known limits
+
+### Fixed
+
+- A failed AI request is no longer saved as that day's insight
+- The AI Oracle's insight text was unreadable (white on a near-white box)
+
 ## [1.2.0] - 2024-12-19
 
 ### Added
