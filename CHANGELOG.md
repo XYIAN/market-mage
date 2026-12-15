@@ -9,7 +9,8 @@ All notable changes to this project will be documented in this file.
 ### Security
 
 - Market-data API keys are read on the server only; the browser calls this app's own `/api/market/quotes` and `/api/news` routes instead of the providers
-- `/api/ai-insight` generates at most one insight per UTC day, shares it between callers, caps failed attempts and rate-limits per address
+- `/api/ai-insight` generates at most one insight per UTC day for the whole site (at most 3 OpenAI calls a day), refuses to generate when its store is unavailable, and rate-limits per address
+- The quotes and news routes remember unknown symbols and failures and limit calls to each provider
 - Next.js patched out of the December 2025 React Server Components advisory range; `npm audit` reports 0 vulnerabilities
 - CI fails if an API key value reaches the client bundle
 
