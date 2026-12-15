@@ -123,3 +123,7 @@ tests              Vitest suites for services, server modules and route handlers
 ## Author
 
 Kyle Dilbeck ([XYIAN](https://github.com/XYIAN))
+
+## License
+
+[MIT](LICENSE)
