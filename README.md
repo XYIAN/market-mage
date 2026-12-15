@@ -80,7 +80,7 @@ Check the terms of each provider before deploying publicly; NewsAPI's free plan,
 
 | Route | Notes |
 |---|---|
-| `GET /api/market/quotes?symbols=AAPL,MSFT` | 1 to 10 ticker symbols. Quotes are cached for 2 minutes per instance and 60 s at the CDN; unknown symbols are remembered for 5 minutes and failed lookups for 2; each provider is limited to 30 calls a minute per instance and paused after a 429. |
+| `GET /api/market/quotes?symbols=AAPL,MSFT` | 1 to 10 ticker symbols. Quotes are cached for 2 minutes per instance and 60 s in the browser (not at the CDN); unknown symbols are remembered for 5 minutes and failed lookups for 2; each provider is limited to 30 calls a minute per instance and paused after a 429. |
 | `GET /api/news` | Cached for 15 minutes. After a failed upstream call NewsAPI is not asked again for 2 to 15 minutes. |
 | `GET /api/ai-insight` | Today's commentary if one exists, otherwise 404. Never calls OpenAI. |
 | `POST /api/ai-insight` | Returns today's commentary, generating it on the first request of the UTC day. |
