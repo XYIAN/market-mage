@@ -1,4 +1,5 @@
 import { cacheManager, CACHE_KEYS, withCache } from '@/utils/cache'
+import { fetchQuotes } from '@/utils/api'
 
 interface StockData {
   symbol: string
@@ -13,25 +14,14 @@ interface StockData {
 
 class StockService {
   private readonly STOCK_CACHE_TTL = 2 * 60 * 1000 // 2 minutes
-  private readonly FINNHUB_API_KEY =
-    process.env.NEXT_PUBLIC_FINNHUB_API_KEY || 'demo'
-  private readonly POLYGON_API_KEY =
-    process.env.NEXT_PUBLIC_POLYGON_API_KEY || 'demo'
 
   async getStockData(symbols: string[]): Promise<StockData[]> {
     return withCache(
       `${CACHE_KEYS.STOCK_DATA}_${symbols.join(',')}`,
       async () => {
         try {
-          // Try Finnhub and Polygon.io in parallel
-          const [finnhubData, polygonData] = await Promise.all([
-            this.fetchFromFinnhub(symbols),
-            this.fetchFromPolygon(symbols),
-          ])
-          // Combine and deduplicate
-          const allData: StockData[] = [...finnhubData, ...polygonData]
-          const uniqueData = this.removeDuplicates(allData)
-          return uniqueData
+          // Finnhub and Polygon are queried by the server-side quotes route
+          return await fetchQuotes(symbols)
         } catch (error) {
           console.error('Error fetching stock data:', error)
           return this.getMockStockData(symbols)
@@ -39,121 +29,6 @@ class StockService {
       },
       this.STOCK_CACHE_TTL
     )
-  }
-
-  private async fetchFromFinnhub(symbols: string[]): Promise<StockData[]> {
-    try {
-      if (this.FINNHUB_API_KEY === 'demo') {
-        return []
-      }
-
-      const promises = symbols.map(async (symbol) => {
-        const response = await fetch(
-          `https://finnhub.io/api/v1/quote?symbol=${symbol}&token=${this.FINNHUB_API_KEY}`
-        )
-
-        if (!response.ok) {
-          throw new Error(`Failed to fetch Finnhub data for ${symbol}`)
-        }
-
-        const data = await response.json()
-
-        if (!data || data.error) {
-          throw new Error(`No Finnhub data available for ${symbol}`)
-        }
-
-        const currentPrice = data.c // Current price
-        const previousPrice = data.pc // Previous close price
-        const change = currentPrice - previousPrice
-        const changePercent = (change / previousPrice) * 100
-
-        return {
-          symbol: symbol,
-          name: this.getCompanyName(symbol),
-          price: currentPrice,
-          change: change,
-          changePercent: changePercent,
-          volume: data.v || 0, // Volume
-          marketCap: currentPrice * (data.v || 0),
-          lastUpdated: new Date().toISOString(),
-        }
-      })
-
-      const results = await Promise.allSettled(promises)
-      return results
-        .filter(
-          (result): result is PromiseFulfilledResult<StockData> =>
-            result.status === 'fulfilled'
-        )
-        .map((result) => result.value)
-    } catch (error) {
-      console.error('Error fetching from Finnhub:', error)
-      return []
-    }
-  }
-
-  private async fetchFromPolygon(symbols: string[]): Promise<StockData[]> {
-    try {
-      if (this.POLYGON_API_KEY === 'demo') {
-        return []
-      }
-
-      const promises = symbols.map(async (symbol) => {
-        const response = await fetch(
-          `https://api.polygon.io/v2/aggs/ticker/${symbol}/prev?adjusted=true&apiKey=${this.POLYGON_API_KEY}`
-        )
-
-        if (!response.ok) {
-          throw new Error(`Failed to fetch Polygon data for ${symbol}`)
-        }
-
-        const data = await response.json()
-
-        if (!data.results || data.results.length === 0) {
-          throw new Error(`No Polygon data available for ${symbol}`)
-        }
-
-        const result = data.results[0]
-        const currentPrice = result.c // Close price
-        const previousPrice = result.o // Open price
-        const change = currentPrice - previousPrice
-        const changePercent = (change / previousPrice) * 100
-
-        return {
-          symbol: symbol,
-          name: this.getCompanyName(symbol),
-          price: currentPrice,
-          change: change,
-          changePercent: changePercent,
-          volume: result.v, // Volume
-          marketCap: currentPrice * result.v,
-          lastUpdated: new Date().toISOString(),
-        }
-      })
-
-      const results = await Promise.allSettled(promises)
-      return results
-        .filter(
-          (result): result is PromiseFulfilledResult<StockData> =>
-            result.status === 'fulfilled'
-        )
-        .map((result) => result.value)
-    } catch (error) {
-      console.error('Error fetching from Polygon:', error)
-      return []
-    }
-  }
-
-  private removeDuplicates(data: StockData[]): StockData[] {
-    const seen = new Set<string>()
-    return data.filter((item) => {
-      const key = item.symbol.toLowerCase()
-      if (seen.has(key)) {
-        return false
-      }
-      seen.add(key)
-      return true
-    })
   }
 
   private getMockStockData(symbols: string[]): StockData[] {
