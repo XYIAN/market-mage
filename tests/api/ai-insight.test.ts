@@ -260,6 +260,63 @@ describe('insight store on Netlify Blobs', () => {
   })
 })
 
+describe('insight store when Netlify Blobs misbehaves', () => {
+  it('gives up on a hanging store after 2 s, serves from memory and stops asking', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'test-key')
+    vi.resetModules()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const storeGet = vi.fn(() => new Promise(() => {})) // never settles
+    const setJSON = vi.fn(() => new Promise(() => {}))
+    vi.doMock('@netlify/blobs', () => ({ getStore: () => ({ get: storeGet, setJSON }) }))
+    create.mockResolvedValue({ output_text: TEXT })
+    const { GET, POST } = await loadRouteKeepingMocks()
+
+    vi.useFakeTimers()
+    try {
+      const pending = GET(get())
+      await vi.advanceTimersByTimeAsync(2_000)
+      const first = await pending
+      expect(first.status).toBe(404)
+      expect(first.headers.get('x-insight-store')).toBe('memory')
+
+      // Blobs is now skipped: these answer without waiting and without new store calls.
+      const generated = await POST(post())
+      expect(await generated.json()).toMatchObject({ insight: TEXT, cached: false })
+      expect((await GET(get())).status).toBe(200)
+      expect(storeGet).toHaveBeenCalledTimes(1)
+      expect(setJSON).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      vi.doUnmock('@netlify/blobs')
+    }
+  })
+
+  it('falls back to memory when the store rejects', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'test-key')
+    vi.resetModules()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.doMock('@netlify/blobs', () => ({
+      getStore: () => ({
+        get: async () => {
+          throw new Error('store down')
+        },
+        setJSON: async () => {
+          throw new Error('store down')
+        },
+      }),
+    }))
+    create.mockResolvedValue({ output_text: TEXT })
+    const { POST } = await loadRouteKeepingMocks()
+
+    const response = await POST(post())
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('x-insight-store')).toBe('memory')
+    expect(create).toHaveBeenCalledTimes(1)
+    vi.doUnmock('@netlify/blobs')
+  })
+})
+
 /** Like loadRoute, but without resetting the module registry (keeps a blobs mock). */
 async function loadRouteKeepingMocks() {
   vi.doMock('openai', () => {
