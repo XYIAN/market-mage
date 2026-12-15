@@ -33,7 +33,7 @@ describe('GET /api/market/quotes', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('returns mapped quotes with a CDN cache header and no key in the body', async () => {
+  it('returns mapped quotes, cacheable by the browser only, with no key in the body', async () => {
     vi.stubEnv('FINNHUB_API_KEY', 'finnhub-test')
     mockFetch(() => jsonResponse({ c: 110, pc: 100 }))
     const { quotes } = await loadRoutes()
@@ -46,11 +46,12 @@ describe('GET /api/market/quotes', () => {
       'AAPL',
       'MSFT',
     ])
-    expect(response.headers.get('cache-control')).toContain('s-maxage=60')
+    // Browser cache only: the CDN cache key on Netlify ignores the query string.
+    expect(response.headers.get('cache-control')).toBe('private, max-age=60')
     expect(text).not.toContain('finnhub-test')
   })
 
-  it('does not let the CDN cache an empty answer', async () => {
+  it('does not let anything cache an empty answer', async () => {
     vi.stubEnv('FINNHUB_API_KEY', 'finnhub-test')
     mockFetch(() => jsonResponse({ c: 0, pc: 0 }))
     const { quotes } = await loadRoutes()
