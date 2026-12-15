@@ -18,6 +18,7 @@ export async function GET(
         headers: {
           'User-Agent': 'Market-Mage/2.0.0',
         },
+        signal: AbortSignal.timeout(8000),
       }
     )
 

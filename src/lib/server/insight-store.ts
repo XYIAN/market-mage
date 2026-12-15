@@ -1,4 +1,5 @@
 import 'server-only'
+import { randomUUID } from 'node:crypto'
 
 /**
  * Stores the one AI insight generated per UTC day, and decides who may
@@ -10,11 +11,13 @@ import 'server-only'
  * - `<day>.attempt-N`  one record per generation attempt (N = 1..3)
  *
  * An instance may call OpenAI only after it has created the next attempt
- * record with a create-only write (`claimGeneration`). The store refuses the
- * write when another instance created the record first, so the number of
- * OpenAI calls per day is bounded by MAX_ATTEMPTS_PER_DAY for the whole site,
- * not per instance. Only create-only writes and plain reads are needed; a
- * record is later updated only by the instance that created it.
+ * record with a create-only write AND read its own record back
+ * (`claimGeneration`). The record carries a random nonce; only the instance
+ * that finds its own nonce in the store generates. The write's own result is
+ * not trusted: the client library reports a refused conditional write (403,
+ * 400, 409...) as a success. So the number of OpenAI calls per day is bounded
+ * by MAX_ATTEMPTS_PER_DAY for the whole site, not per instance, and a store
+ * that accepts reads but refuses writes leads to no calls at all.
  *
  * The store fails closed. If a read or write errors or takes longer than
  * STORE_TIMEOUT_MS, the functions here throw InsightStoreError and the route
@@ -22,13 +25,15 @@ import 'server-only'
  * whether today's insight exists, and assuming "no" is what would let every
  * new instance call OpenAI again.
  *
- * Memory is used only where there is no Blobs environment at all and the
- * process is long-lived (local dev, `next start`). There the same rules apply
- * within the one process.
+ * Without a Blobs environment the store is unavailable and nothing is
+ * generated, unless INSIGHT_STORE=memory is set. That opt-in is for local
+ * development (`next dev`, `next start`): one long-lived process whose memory
+ * then plays the store. It must not be set on serverless hosting, where every
+ * instance would have its own memory.
  *
- * Reads use the store's default (eventual) consistency: another instance may
- * not see a new insight for up to a minute. That delays the cached answer but
- * cannot cause a second generation, because claims are conditional writes.
+ * Every read asks for strong consistency, so a decision is never made on a
+ * stale copy. Where strong reads are not possible the read fails, and with it
+ * the request (503).
  *
  * @netlify/blobs is pinned to 10.0.11 in package.json: with 11.1.13 every
  * store call hung inside this site's Netlify function (issue #26).
@@ -70,11 +75,13 @@ interface AttemptRecord {
   attempt: number
   status: 'generating' | 'failed' | 'done'
   claimedAt: string
+  /** Random value written by the claiming instance, used to recognise its own record. */
+  nonce: string
 }
 
 export type Claim =
   /** This caller may generate. Pass the claim back when it finishes. */
-  | { status: 'claimed'; date: string; attempt: number }
+  | { status: 'claimed'; date: string; attempt: number; nonce: string }
   /** Another instance holds a live claim, or the result is not visible yet. */
   | { status: 'busy' }
   /** The day's attempts are used up. */
@@ -85,8 +92,12 @@ interface Backend {
   /** The stored value, or null when the key does not exist. */
   get(key: string): Promise<unknown>
   set(key: string, value: unknown): Promise<void>
-  /** Creates the key. False when it already exists (nothing is written). */
-  setIfNew(key: string, value: unknown): Promise<boolean>
+  /**
+   * Asks the store to create the key only if it does not exist. The result
+   * says nothing reliable about whether the value was written: callers must
+   * read the key back.
+   */
+  setIfNew(key: string, value: unknown): Promise<void>
 }
 
 function createMemoryBackend(): Backend {
@@ -105,16 +116,17 @@ function createMemoryBackend(): Backend {
       write(key, value)
     },
     async setIfNew(key, value) {
-      if (entries.has(key)) return false
-      write(key, value)
-      return true
+      if (!entries.has(key)) write(key, value)
     },
   }
 }
 
 /** The part of the @netlify/blobs store this module uses. */
 interface BlobStore {
-  get(key: string, options: { type: 'json' }): Promise<unknown>
+  get(
+    key: string,
+    options: { type: 'json'; consistency: 'strong' }
+  ): Promise<unknown>
   set(
     key: string,
     value: string,
@@ -126,18 +138,21 @@ function createBlobsBackend(store: BlobStore): Backend {
   return {
     kind: 'blobs',
     async get(key) {
-      return (await store.get(key, { type: 'json' })) ?? null
+      // Strong consistency: never decide on a stale copy. Throws where the
+      // environment cannot do strong reads, which fails the request closed.
+      return (
+        (await store.get(key, { type: 'json', consistency: 'strong' })) ?? null
+      )
     },
     async set(key, value) {
       await store.set(key, JSON.stringify(value))
     },
     async setIfNew(key, value) {
       // `set`, not `setJSON`: in @netlify/blobs 10.0.11 `setJSON` drops the
-      // condition and writes unconditionally.
-      const result = await store.set(key, JSON.stringify(value), {
-        onlyIfNew: true,
-      })
-      return result.modified
+      // condition and writes unconditionally. The returned `modified` flag is
+      // deliberately ignored: the library sets it to true for every status
+      // except 412, including a refused write.
+      await store.set(key, JSON.stringify(value), { onlyIfNew: true })
     },
   }
 }
@@ -148,15 +163,13 @@ let lastKind: InsightStoreKind = 'memory'
 /** Today's insight once this process has seen it. Never a substitute for a failed read. */
 let known: StoredInsight | null = null
 
-/**
- * True on hosts where each request may land on a fresh, short-lived instance.
- * There, memory is not a shared store, so it must not stand in for one.
- */
-function isServerlessRuntime(): boolean {
-  return Boolean(
-    process.env.NETLIFY_FUNCTIONS_TOKEN || process.env.AWS_LAMBDA_FUNCTION_NAME
-  )
+/** Local development opt-in: use this process's memory as the store. */
+function memoryStoreOptedIn(): boolean {
+  return process.env.INSIGHT_STORE?.trim().toLowerCase() === 'memory'
 }
+
+/** Attempts this instance has started today, whatever the store says. */
+let localAttempts = { date: '', count: 0 }
 
 function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -192,18 +205,24 @@ async function getBackend(): Promise<Backend> {
   } catch (error) {
     const name = error instanceof Error ? error.name : 'Error'
     if (name !== 'MissingBlobsEnvironmentError') throw error
-    if (isServerlessRuntime()) {
-      throw new Error('no Blobs environment on a serverless host')
+    if (!memoryStoreOptedIn()) {
+      throw new Error(
+        'no Netlify Blobs environment (set INSIGHT_STORE=memory for local development)'
+      )
     }
-    // Local dev, `next start`: one long-lived process, memory is the store.
     backend = createMemoryBackend()
   }
   return backend
 }
 
 /** Runs one store operation. Throws InsightStoreError on any failure or timeout. */
-async function run<T>(operation: (backend: Backend) => Promise<T>): Promise<T> {
-  if (Date.now() < unavailableUntil) {
+async function run<T>(
+  operation: (backend: Backend) => Promise<T>,
+  options: { evenAfterFailure?: boolean } = {}
+): Promise<T> {
+  // After a failure the store is left alone for a while, except for the one
+  // write that must not be skipped: saving a result that was already paid for.
+  if (!options.evenAfterFailure && Date.now() < unavailableUntil) {
     lastKind = 'unavailable'
     throw new InsightStoreError('Insight store unavailable: recent failure')
   }
@@ -251,18 +270,25 @@ function isAttemptRecord(value: unknown): value is AttemptRecord {
     typeof v.date === 'string' &&
     typeof v.attempt === 'number' &&
     (v.status === 'generating' || v.status === 'failed' || v.status === 'done') &&
-    typeof v.claimedAt === 'string'
+    typeof v.claimedAt === 'string' &&
+    typeof v.nonce === 'string'
   )
 }
 
 const attemptKey = (date: string, attempt: number) => `${date}.attempt-${attempt}`
+
+/** The day's insight if this process already holds it. Never asks the store. */
+export function peekInsight(date: string): StoredInsight | null {
+  return known?.date === date ? known : null
+}
 
 /**
  * Returns the day's insight, or null when the store positively has none.
  * Throws InsightStoreError when the store cannot be read.
  */
 export async function readInsight(date: string): Promise<StoredInsight | null> {
-  if (known?.date === date) return known
+  const local = peekInsight(date)
+  if (local) return local
 
   const value = await run((store) => store.get(date))
   if (isStoredInsight(value) && value.date === date) {
@@ -280,24 +306,43 @@ export async function readInsight(date: string): Promise<StoredInsight | null> {
  * Attempts are taken in order. The next one opens only when the one before
  * it failed, or was abandoned (still "generating" after CLAIM_TTL_MS, for
  * example because the instance crashed or could not store its result).
+ *
+ * A claim counts only when this instance reads its own nonce back from the
+ * store. Whatever the write call reported, a record that is missing or
+ * carries another nonce means: do not generate.
  */
 export async function claimGeneration(
   date: string,
   now: Date = new Date()
 ): Promise<Claim> {
+  // Belt and braces: one instance never starts more than the day's allowance,
+  // even if the store were to tell it otherwise.
+  if (localAttempts.date !== date) localAttempts = { date, count: 0 }
+  if (localAttempts.count >= MAX_ATTEMPTS_PER_DAY) return { status: 'exhausted' }
+
   for (let attempt = 1; attempt <= MAX_ATTEMPTS_PER_DAY; attempt += 1) {
     const key = attemptKey(date, attempt)
     const existing = await run((store) => store.get(key))
 
     if (existing === null) {
+      const nonce = randomUUID()
       const record: AttemptRecord = {
         date,
         attempt,
         status: 'generating',
         claimedAt: now.toISOString(),
+        nonce,
       }
-      const created = await run((store) => store.setIfNew(key, record))
-      return created ? { status: 'claimed', date, attempt } : { status: 'busy' }
+      await run((store) => store.setIfNew(key, record))
+      const stored = await run((store) => store.get(key))
+      // Nothing there: the store refused the write without saying so.
+      if (stored === null) throw unavailable('the claim was not stored')
+      // Someone else's record: they hold the claim.
+      if (!isAttemptRecord(stored) || stored.nonce !== nonce) {
+        return { status: 'busy' }
+      }
+      localAttempts.count += 1
+      return { status: 'claimed', date, attempt, nonce }
     }
 
     // A record this code cannot read is treated as a live claim: never
@@ -322,6 +367,7 @@ function finishedRecord(claim: HeldClaim, status: 'failed' | 'done'): AttemptRec
     attempt: claim.attempt,
     status,
     claimedAt: new Date().toISOString(),
+    nonce: claim.nonce,
   }
 }
 
@@ -336,9 +382,13 @@ export async function completeGeneration(
 ): Promise<boolean> {
   known = value
   try {
-    await run((store) => store.set(value.date, value))
-    await run((store) =>
-      store.set(attemptKey(claim.date, claim.attempt), finishedRecord(claim, 'done'))
+    // Tried even if the store was marked unavailable while generating: the
+    // result is paid for and must not be dropped without an attempt.
+    await run((store) => store.set(value.date, value), { evenAfterFailure: true })
+    await run(
+      (store) =>
+        store.set(attemptKey(claim.date, claim.attempt), finishedRecord(claim, 'done')),
+      { evenAfterFailure: true }
     )
     return true
   } catch {
@@ -362,6 +412,7 @@ export async function failGeneration(claim: HeldClaim): Promise<void> {
 /** Test hook: forgets everything held in this process. */
 export function resetInsightStore(): void {
   backend = null
+  localAttempts = { date: '', count: 0 }
   unavailableUntil = 0
   lastKind = 'memory'
   known = null

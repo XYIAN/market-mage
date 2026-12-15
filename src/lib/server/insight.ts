@@ -23,7 +23,9 @@ export async function generateInsightText(): Promise<string> {
     apiKey: process.env.OPENAI_API_KEY,
     // The route already bounds attempts per day; do not multiply them here.
     maxRetries: 0,
-    timeout: 20_000,
+    // Netlify stops a function after 30 s. 15 s leaves room for the store
+    // calls before and after, so a slow answer is not cut off mid-claim.
+    timeout: 15_000,
   })
 
   const completion = await openai.chat.completions.create({
