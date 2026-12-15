@@ -1,0 +1,8 @@
+# Build settings mirror what the Netlify UI already uses for this site; the
+# only addition is the pinned Node version.
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "26"
