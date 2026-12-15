@@ -37,6 +37,7 @@ export function clearProviderEnv() {
     'NETLIFY_BLOBS_CONTEXT',
     'NETLIFY_FUNCTIONS_TOKEN',
     'AWS_LAMBDA_FUNCTION_NAME',
+    'INSIGHT_STORE',
   ]) {
     vi.stubEnv(name, '')
   }
@@ -48,11 +49,16 @@ export function headerOf(init: RequestInit | undefined, name: string) {
 
 type Hook = (key: string) => unknown
 
+/** Returned by `onSet` to act out a write the store refused without the client noticing. */
+export const REFUSED = Symbol('refused')
+
 /**
  * In-memory stand-in for the @netlify/blobs store, with the two calls the app
  * uses: `get(key, { type: 'json' })` and `set(key, text, { onlyIfNew })`.
  * `onGet` / `onSet` run first and may throw, reject or never settle, to act
- * out a broken store. Share one instance between several freshly imported
+ * out a broken store. `onSet` may also return REFUSED: nothing is stored but
+ * the call reports `modified: true`, which is what @netlify/blobs 10.0.11
+ * does when a conditional write is answered 403, 400 or 409. Share one instance between several freshly imported
  * routes to act out several function instances.
  */
 export function fakeBlobStore(initial: Record<string, unknown> = {}) {
@@ -65,16 +71,22 @@ export function fakeBlobStore(initial: Record<string, unknown> = {}) {
     /** Every write that was attempted: key and whether it was create-only. */
     writes: [] as { key: string; onlyIfNew: boolean }[],
     reads: [] as string[],
+    /** The consistency each read asked for. */
+    readConsistency: [] as (string | undefined)[],
     put(key: string, value: unknown) {
       data.set(key, JSON.stringify(value))
+    },
+    delete(key: string) {
+      data.delete(key)
     },
     read(key: string): unknown {
       const raw = data.get(key)
       return raw === undefined ? undefined : JSON.parse(raw)
     },
     store: {
-      async get(key: string) {
+      async get(key: string, options?: { consistency?: string }) {
         fake.reads.push(key)
+        fake.readConsistency.push(options?.consistency)
         await fake.onGet?.(key)
         const raw = data.get(key)
         return raw === undefined ? null : JSON.parse(raw)
@@ -82,7 +94,8 @@ export function fakeBlobStore(initial: Record<string, unknown> = {}) {
       async set(key: string, value: string, options?: { onlyIfNew?: boolean }) {
         const onlyIfNew = Boolean(options?.onlyIfNew)
         fake.writes.push({ key, onlyIfNew })
-        await fake.onSet?.(key)
+        const verdict = await fake.onSet?.(key)
+        if (verdict === REFUSED) return { modified: true, etag: '' }
         if (onlyIfNew && data.has(key)) return { modified: false }
         data.set(key, value)
         return { modified: true, etag: 'fake' }

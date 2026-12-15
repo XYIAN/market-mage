@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearProviderEnv, fakeBlobStore, never, type FakeBlobStore } from '../helpers'
+import {
+  clearProviderEnv,
+  fakeBlobStore,
+  mockFetch,
+  never,
+  REFUSED,
+  type FakeBlobStore,
+} from '../helpers'
 
 /**
  * The OpenAI SDK is replaced by a fake for every test: nothing here can reach
@@ -26,8 +33,10 @@ const constructed: Record<string, unknown>[] = []
 /**
  * Imports a fresh copy of the route: a new function instance with empty
  * memory. With `blobs` the instance uses that store, as on Netlify; several
- * instances given the same store share it. Without it there is no Blobs
- * environment and the route uses process memory, as in local dev.
+ * instances given the same store share it. Without it the real client
+ * library is used: with no Blobs environment that means process memory when
+ * INSIGHT_STORE=memory is set (the default in this file, as in local dev) and
+ * 503 otherwise.
  */
 async function loadRoute(blobs?: FakeBlobStore) {
   vi.resetModules()
@@ -65,10 +74,13 @@ const attempt = (n: number, status: string, ageMs = 0) => ({
   attempt: n,
   status,
   claimedAt: new Date(Date.now() - ageMs).toISOString(),
+  nonce: 'someone-else',
 })
 
 beforeEach(() => {
   clearProviderEnv()
+  // Local-development mode unless a test hands the route a Blobs store.
+  vi.stubEnv('INSIGHT_STORE', 'memory')
   create.mockReset()
   constructed.length = 0
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -146,7 +158,8 @@ describe('POST /api/ai-insight', () => {
     await POST(post())
 
     expect(create.mock.calls[0][0]).toMatchObject({ model: 'my-model' })
-    expect(constructed[0]).toMatchObject({ maxRetries: 0, timeout: 20_000 })
+    // 15 s: under Netlify's 30 s function limit with room for the store calls.
+    expect(constructed[0]).toMatchObject({ maxRetries: 0, timeout: 15_000 })
 
     vi.stubEnv('OPENAI_MODEL', '')
     const { DEFAULT_OPENAI_MODEL, getInsightModel } = await import('@/lib/server/insight')
@@ -290,6 +303,37 @@ describe('rate limit on /api/ai-insight', () => {
   })
 })
 
+describe('an insight the instance already holds is served before the limiter', () => {
+  it('answers many requests from one address without 429, and without store or OpenAI calls', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'test-key')
+    create.mockResolvedValue(completed())
+    const blobs = fakeBlobStore()
+    const { POST, GET } = await loadRoute(blobs)
+    expect((await POST(post('198.51.100.9'))).status).toBe(200)
+    const reads = blobs.reads.length
+
+    const statuses: number[] = []
+    for (let i = 0; i < 15; i++) {
+      statuses.push((await POST(post('198.51.100.9'))).status)
+      statuses.push((await GET(get('198.51.100.9'))).status)
+    }
+
+    expect(statuses).toEqual(Array(30).fill(200))
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(blobs.reads).toHaveLength(reads)
+  })
+
+  it('still limits requests that have to ask the store', async () => {
+    const blobs = fakeBlobStore()
+    const { GET } = await loadRoute(blobs)
+    const statuses: number[] = []
+    for (let i = 0; i < 12; i++) statuses.push((await GET(get('198.51.100.9'))).status)
+    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(404))
+    expect(statuses.slice(10)).toEqual([429, 429])
+    expect(blobs.reads).toHaveLength(10)
+  })
+})
+
 describe('GET /api/ai-insight', () => {
   it('answers 404 before anything was generated and never calls OpenAI', async () => {
     vi.stubEnv('OPENAI_API_KEY', 'test-key')
@@ -355,6 +399,9 @@ describe('shared store (Netlify Blobs): one generation per day for all instances
     expect((await POST(post())).status).toBe(200)
 
     expect(blobs.writes[0]).toEqual({ key: attemptKey(1), onlyIfNew: true })
+    // insight, attempt-1, then attempt-1 again: the claim is read back.
+    expect(blobs.reads).toEqual([today(), attemptKey(1), attemptKey(1)])
+    expect(blobs.readConsistency.every((c) => c === 'strong')).toBe(true)
     expect(blobs.read(today())).toMatchObject({ date: today(), insight: TEXT })
     expect(blobs.read(attemptKey(1))).toMatchObject({ status: 'done' })
     expect(create).toHaveBeenCalledTimes(1)
@@ -564,8 +611,232 @@ describe('the store fails closed: no answer from the store, no OpenAI call', () 
     expect(create).not.toHaveBeenCalled()
   })
 
-  it('refuses to use process memory on a serverless host that has no Blobs environment', async () => {
-    vi.stubEnv('AWS_LAMBDA_FUNCTION_NAME', 'server-handler')
+  it('uses process memory only with the explicit INSIGHT_STORE=memory opt-in', async () => {
+    vi.stubEnv('INSIGHT_STORE', '')
+    const withoutOptIn = await loadRoute()
+    expect((await withoutOptIn.POST(post())).status).toBe(503)
+    expect((await withoutOptIn.GET(get())).status).toBe(503)
+    expect(create).not.toHaveBeenCalled()
+
+    vi.stubEnv('INSIGHT_STORE', 'something-else')
+    expect((await (await loadRoute()).POST(post())).status).toBe(503)
+    expect(create).not.toHaveBeenCalled()
+
+    vi.stubEnv('INSIGHT_STORE', 'memory')
+    const withOptIn = await loadRoute()
+    const response = await withOptIn.POST(post())
+    expect(response.status).toBe(200)
+    expect(response.headers.get('x-insight-store')).toBe('memory')
+    expect(create).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a claim counts only when the instance reads its own record back', () => {
+  beforeEach(() => {
+    vi.stubEnv('OPENAI_API_KEY', 'test-key')
+    create.mockResolvedValue(completed())
+  })
+
+  it('does not generate when the store refuses the claim write but the client reports success', async () => {
+    // Reads work, writes are refused: e.g. a token without write permission.
+    const blobs = fakeBlobStore()
+    blobs.onSet = () => REFUSED
+
+    for (let instance = 0; instance < 4; instance++) {
+      const { POST } = await loadRoute(blobs)
+      const response = await POST(post())
+      expect(response.status).toBe(503)
+      expect(response.headers.get('x-insight-store')).toBe('unavailable')
+    }
+
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('does not generate when the record read back carries another nonce', async () => {
+    const blobs = fakeBlobStore()
+    // This instance read "no record" (stale), its write was refused, and the
+    // record really in the store belongs to another instance.
+    blobs.onSet = (key) => {
+      blobs.put(key, attempt(1, 'generating'))
+      return REFUSED
+    }
+    const { POST } = await loadRoute(blobs)
+
+    const response = await POST(post())
+
+    expect(response.status).toBe(503)
+    expect((await response.json()).error).toMatch(/being generated/)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('does not generate when the read-back hangs or fails', async () => {
+    const hanging = fakeBlobStore()
+    hanging.onGet = (key) => (hanging.writes.length > 0 && key === attemptKey(1) ? never() : undefined)
+    const first = await loadRoute(hanging)
+    vi.useFakeTimers()
+    try {
+      const pending = first.POST(post())
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect((await pending).status).toBe(503)
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const failing = fakeBlobStore()
+    failing.onGet = (key) => {
+      if (failing.writes.length > 0 && key === attemptKey(1)) throw new Error('store answered 500')
+    }
+    expect((await (await loadRoute(failing)).POST(post())).status).toBe(503)
+
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('does not generate on a record that lost its nonce', async () => {
+    const blobs = fakeBlobStore()
+    blobs.onSet = (key) => {
+      blobs.put(key, { date: today(), attempt: 1, status: 'generating', claimedAt: new Date().toISOString() })
+      return REFUSED
+    }
+    expect((await (await loadRoute(blobs)).POST(post())).status).toBe(503)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('never starts more than three generations on one instance, even if the store forgets every attempt', async () => {
+    const blobs = fakeBlobStore()
+    create.mockRejectedValue(new FakeAPIError('boom', 500))
+    // A store with amnesia: attempt records vanish before each new request.
+    const forget = () => {
+      for (const n of [1, 2, 3]) blobs.delete(attemptKey(n))
+    }
+    const { POST } = await loadRoute(blobs)
+
+    const statuses: number[] = []
+    for (let i = 0; i < 6; i++) {
+      forget()
+      statuses.push((await POST(post())).status)
+    }
+
+    expect(statuses).toEqual([502, 502, 502, 503, 503, 503])
+    expect(create).toHaveBeenCalledTimes(3)
+  })
+
+  it('still stores a generated insight when the store was marked unavailable during generation', async () => {
+    const blobs = fakeBlobStore()
+    const { POST, GET } = await loadRoute(blobs)
+    create.mockImplementation(async () => {
+      // While OpenAI is answering, another request trips the store breaker.
+      blobs.onGet = () => {
+        throw new Error('store answered 500')
+      }
+      expect((await GET(get('203.0.113.50'))).status).toBe(503)
+      blobs.onGet = undefined
+      return completed()
+    })
+
+    expect((await POST(post())).status).toBe(200)
+
+    expect(blobs.read(today())).toMatchObject({ insight: TEXT })
+    expect(blobs.read(attemptKey(1))).toMatchObject({ status: 'done' })
+  })
+})
+
+/**
+ * The same checks one level lower: the real @netlify/blobs client against an
+ * emulated Blobs HTTP endpoint, so the status codes are the ones the client
+ * library actually has to deal with.
+ */
+describe('real Blobs client, emulated HTTP endpoint', () => {
+  const EDGE = 'https://edge.blobs.test'
+  const UNCACHED = 'https://uncached.blobs.test'
+
+  function emulateBlobs(putStatus?: number) {
+    const data = new Map<string, string>()
+    const requests: { method: string; url: string; ifNoneMatch: string | null }[] = []
+    mockFetch(async (url, init) => {
+      const method = (init?.method ?? 'get').toUpperCase()
+      const headers = new Headers(init?.headers)
+      const key = decodeURIComponent(url.split('/').pop() ?? '')
+      requests.push({ method, url, ifNoneMatch: headers.get('if-none-match') })
+      if (method === 'GET') {
+        const raw = data.get(key)
+        return raw === undefined
+          ? new Response(null, { status: 404 })
+          : new Response(raw, { status: 200, headers: { etag: '"e"' } })
+      }
+      if (method === 'PUT') {
+        if (putStatus) return new Response('refused', { status: putStatus })
+        if (headers.get('if-none-match') === '*' && data.has(key)) {
+          return new Response(null, { status: 412 })
+        }
+        data.set(key, String(init?.body))
+        return new Response(null, { status: 200, headers: { etag: '"e"' } })
+      }
+      return new Response(null, { status: 405 })
+    })
+    return { data, requests }
+  }
+
+  beforeEach(() => {
+    vi.stubEnv('OPENAI_API_KEY', 'test-key')
+    vi.stubEnv('INSIGHT_STORE', '')
+    vi.stubEnv(
+      'NETLIFY_BLOBS_CONTEXT',
+      Buffer.from(
+        JSON.stringify({
+          edgeURL: EDGE,
+          uncachedEdgeURL: UNCACHED,
+          token: 'test-token',
+          siteID: 'test-site',
+        })
+      ).toString('base64')
+    )
+    create.mockResolvedValue(completed())
+  })
+
+  it('healthy endpoint: one conditional claim, strong reads, one OpenAI call for three instances', async () => {
+    const { data, requests } = emulateBlobs()
+
+    const statuses: number[] = []
+    for (let instance = 0; instance < 3; instance++) {
+      const { POST } = await loadRoute()
+      statuses.push((await POST(post())).status)
+    }
+
+    expect(statuses).toEqual([200, 200, 200])
+    expect(create).toHaveBeenCalledTimes(1)
+    const claim = requests.find((r) => r.method === 'PUT')
+    expect(claim?.url).toContain(encodeURIComponent(attemptKey(1)).replace(/%2E/gi, '.'))
+    expect(claim?.ifNoneMatch).toBe('*')
+    // Every read went to the uncached endpoint: strong consistency.
+    const reads = requests.filter((r) => r.method === 'GET')
+    expect(reads.length).toBeGreaterThan(0)
+    expect(reads.every((r) => r.url.startsWith(UNCACHED))).toBe(true)
+    expect(JSON.parse(data.get(today()) ?? '{}')).toMatchObject({ insight: TEXT })
+  })
+
+  it.each([403, 400, 409])(
+    'every PUT answered %i: 503 and zero OpenAI calls on four fresh instances',
+    async (status) => {
+      const { requests } = emulateBlobs(status)
+
+      for (let instance = 0; instance < 4; instance++) {
+        const { POST } = await loadRoute()
+        expect((await POST(post())).status).toBe(503)
+      }
+
+      expect(requests.some((r) => r.method === 'PUT')).toBe(true)
+      expect(create).not.toHaveBeenCalled()
+    }
+  )
+
+  it('fails closed when the environment cannot do strong reads', async () => {
+    vi.stubEnv(
+      'NETLIFY_BLOBS_CONTEXT',
+      Buffer.from(
+        JSON.stringify({ edgeURL: EDGE, token: 'test-token', siteID: 'test-site' })
+      ).toString('base64')
+    )
+    emulateBlobs()
     const { POST, GET } = await loadRoute()
 
     expect((await POST(post())).status).toBe(503)

@@ -77,5 +77,7 @@ describe('GET /api/crypto/coinbase/ticker/[productId]', () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe(
       'https://api.exchange.coinbase.com/products/ETH-USD/ticker'
     )
+    // The upstream call cannot hang the route: it carries a timeout signal.
+    expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal)
   })
 })
