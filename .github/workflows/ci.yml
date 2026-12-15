@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   build:
-    name: Type-check and build
+    name: Lint, type-check and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -26,12 +26,11 @@ jobs:
 
       - run: npm ci
 
-      # `npm run lint` (`next lint`) is not run yet: on today's main it fails
-      # with "Invalid Options: useEslintrc, extensions". The step is added by
-      # the PR that migrates lint to ESLint 10 flat config.
+      - name: Lint
+        run: npm run lint
 
       - name: Type-check
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       # Build with recognisable dummy values, then prove none of them reached
       # the browser bundle (old public-prefixed names included).
