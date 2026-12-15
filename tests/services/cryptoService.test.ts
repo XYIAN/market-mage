@@ -1,0 +1,92 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { jsonResponse, mockFetch } from '../helpers'
+
+// The service starts a 10-minute refresh timer when it is imported.
+let cryptoService: typeof import('@/services/cryptoService').cryptoService
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  cryptoService = (await import('@/services/cryptoService')).cryptoService
+})
+afterAll(() => {
+  vi.useRealTimers()
+})
+
+beforeEach(() => {
+  cryptoService.invalidateCache()
+  for (const method of ['log', 'warn', 'error'] as const) {
+    vi.spyOn(console, method).mockImplementation(() => {})
+  }
+})
+
+const products = [
+  { id: 'BTC-USD', base_currency: 'BTC', quote_currency: 'USD', display_name: 'BTC/USD', status: 'online', trading_disabled: false },
+  { id: 'ETH-EUR', base_currency: 'ETH', quote_currency: 'EUR', display_name: 'ETH/EUR', status: 'online', trading_disabled: false },
+  { id: 'OLD-USD', base_currency: 'OLD', quote_currency: 'USD', display_name: 'OLD/USD', status: 'delisted', trading_disabled: false },
+  { id: 'OFF-USD', base_currency: 'OFF', quote_currency: 'USD', display_name: 'OFF/USD', status: 'online', trading_disabled: true },
+]
+const binanceTickers = [
+  { symbol: 'ETHUSDT', lastPrice: '2000.456', priceChangePercent: '-1.5', volume: '10' },
+  { symbol: 'BTCUSDT', lastPrice: '1.00', priceChangePercent: '3', volume: '1' },
+  { symbol: 'ETHBTC', lastPrice: '0.05', priceChangePercent: '0', volume: '1' },
+]
+
+function mockUpstreams(overrides: Record<string, () => Response> = {}) {
+  return mockFetch((url) => {
+    for (const [fragment, respond] of Object.entries(overrides)) {
+      if (url.includes(fragment)) return respond()
+    }
+    if (url.endsWith('/api/crypto/coinbase/products')) return jsonResponse(products)
+    if (url.includes('/api/crypto/coinbase/ticker/BTC-USD')) {
+      return jsonResponse({ price: '50000.129', volume: '2', time: '2026-12-15T00:00:00Z' })
+    }
+    if (url.endsWith('/api/crypto/binance')) return jsonResponse(binanceTickers)
+    return jsonResponse({ error: 'unexpected' }, 404)
+  })
+}
+
+describe('cryptoService.getCryptoData', () => {
+  it('maps Coinbase USD pairs that are online and tradable', async () => {
+    const fetchMock = mockUpstreams()
+    const data = await cryptoService.getCryptoData()
+
+    const btc = data.find((d) => d.symbol === 'BTC')
+    expect(btc).toMatchObject({
+      symbol: 'BTC',
+      name: 'BTC/USD',
+      price: '50000.13',
+      marketCap: 50000.129 * 2,
+      lastUpdated: '2026-12-15T00:00:00Z',
+    })
+    const urls = fetchMock.mock.calls.map(([url]) => String(url))
+    expect(urls.some((u) => u.includes('ETH-EUR'))).toBe(false)
+    expect(urls.some((u) => u.includes('OLD-USD'))).toBe(false)
+    expect(urls.some((u) => u.includes('OFF-USD'))).toBe(false)
+  })
+
+  it('maps Binance USDT pairs and formats the signed change', async () => {
+    mockUpstreams()
+    const eth = (await cryptoService.getCryptoData()).find((d) => d.symbol === 'ETH')
+    expect(eth).toMatchObject({
+      symbol: 'ETH',
+      name: 'ETH',
+      price: '2000.46',
+      change: '-1.50%',
+      marketCap: 2000.456 * 10,
+    })
+  })
+
+  it('keeps the Coinbase entry when both sources have the symbol', async () => {
+    mockUpstreams()
+    const data = await cryptoService.getCryptoData()
+    expect(data.filter((d) => d.symbol === 'BTC')).toHaveLength(1)
+    expect(data.find((d) => d.symbol === 'BTC')?.name).toBe('BTC/USD')
+    expect(data.some((d) => d.symbol === 'ETHBTC')).toBe(false)
+  })
+
+  it('still returns the other source when one upstream fails', async () => {
+    mockUpstreams({ '/api/crypto/binance': () => jsonResponse({ error: 'x' }, 500) })
+    const data = await cryptoService.getCryptoData()
+    expect(data.map((d) => d.symbol)).toEqual(['BTC'])
+  })
+})
