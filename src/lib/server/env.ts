@@ -1,3 +1,5 @@
+import 'server-only'
+
 /**
  * Server-only access to provider API keys.
  *
@@ -8,10 +10,6 @@
  * built at runtime, which keeps the bundler from inlining its value anywhere.
  */
 
-if (typeof window !== 'undefined') {
-  throw new Error('src/lib/server/env.ts must not be imported in the browser')
-}
-
 export type ProviderKeyName =
   | 'FINNHUB_API_KEY'
   | 'POLYGON_API_KEY'
@@ -19,10 +17,15 @@ export type ProviderKeyName =
 
 const LEGACY_PREFIX = ['NEXT', 'PUBLIC'].join('_') + '_'
 
-/** Returns the key, or undefined when it is unset, blank or the old "demo" placeholder. */
+/**
+ * Returns the key, or undefined when it is unset, blank or the old "demo"
+ * placeholder. A blank value under the new name does not hide a value under
+ * the old name.
+ */
 export function getProviderKey(name: ProviderKeyName): string | undefined {
-  const value = process.env[name] ?? process.env[`${LEGACY_PREFIX}${name}`]
-  const trimmed = value?.trim()
-  if (!trimmed || trimmed === 'demo') return undefined
-  return trimmed
+  for (const candidate of [name, `${LEGACY_PREFIX}${name}`]) {
+    const value = process.env[candidate]?.trim()
+    if (value && value !== 'demo') return value
+  }
+  return undefined
 }

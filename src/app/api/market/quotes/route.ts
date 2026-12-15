@@ -28,10 +28,12 @@ export async function GET(request: Request) {
     const result = await getQuotes(symbols)
     return NextResponse.json(result, {
       headers: {
-        // Lets the CDN absorb repeat requests for the same symbol list.
-        'Cache-Control': result.configured
-          ? 'public, max-age=0, s-maxage=60, stale-while-revalidate=120'
-          : 'no-store',
+        // Lets the CDN absorb repeat requests for the same symbol list. An
+        // empty answer is never cached: it may only mean a provider hiccup.
+        'Cache-Control':
+          result.configured && result.quotes.length > 0
+            ? 'public, max-age=0, s-maxage=60, stale-while-revalidate=120'
+            : 'no-store',
       },
     })
   } catch (error) {

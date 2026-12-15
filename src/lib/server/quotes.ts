@@ -1,11 +1,25 @@
+import 'server-only'
 import { z } from 'zod'
 import type { StockData } from '@/types'
 import { getProviderKey } from './env'
 
 const REQUEST_TIMEOUT_MS = 8000
 const QUOTE_TTL_MS = 2 * 60 * 1000
+/** How long "the provider does not know this symbol" is remembered. */
+const UNKNOWN_TTL_MS = 5 * 60 * 1000
+/** How long a failed lookup is remembered before it is tried again. */
+const FAILURE_TTL_MS = 2 * 60 * 1000
+/** Pause for a provider that answered 429 without a usable Retry-After. */
+const RATE_LIMIT_PAUSE_MS = 60 * 1000
+const MAX_PAUSE_MS = 15 * 60 * 1000
+/** Pause for a provider that rejected the key (401/403). */
+const AUTH_PAUSE_MS = 10 * 60 * 1000
+/** Upstream calls allowed per provider per minute from this instance. */
+const UPSTREAM_CALLS_PER_MINUTE = 30
+const MAX_CACHE_ENTRIES = 2000
 
-export const MAX_SYMBOLS = 25
+/** The UI asks for at most 10 at a time (search results, watchlist batches). */
+export const MAX_SYMBOLS = 10
 const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.-]{0,9}$/
 
 const COMPANY_NAMES: Record<string, string> = {
@@ -98,13 +112,34 @@ export function mapPolygonPrev(symbol: string, body: unknown): StockData | null 
   return toStockData(symbol, bar.c, bar.o, bar.v)
 }
 
+class UpstreamError extends Error {
+  constructor(
+    readonly status: number,
+    readonly retryAfterMs: number | undefined
+  ) {
+    super(`Upstream responded ${status}`)
+    this.name = 'UpstreamError'
+  }
+}
+
+function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) return undefined
+  const seconds = Number(value)
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined
+}
+
 async function fetchJson(url: string, headers: Record<string, string>) {
   const response = await fetch(url, {
     headers,
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     cache: 'no-store',
   })
-  if (!response.ok) throw new Error(`Upstream responded ${response.status}`)
+  if (!response.ok) {
+    throw new UpstreamError(
+      response.status,
+      parseRetryAfter(response.headers.get('retry-after'))
+    )
+  }
   return response.json() as Promise<unknown>
 }
 
@@ -124,17 +159,73 @@ async function fetchPolygon(symbol: string, key: string) {
   return mapPolygonPrev(symbol, body)
 }
 
-async function fetchAll(
-  symbols: string[],
-  fetcher: (symbol: string) => Promise<StockData | null>
-): Promise<StockData[]> {
-  const settled = await Promise.allSettled(symbols.map(fetcher))
-  return settled.flatMap((result) =>
-    result.status === 'fulfilled' && result.value ? [result.value] : []
-  )
+/**
+ * Per-provider guard, per instance: a pause after 429 or a rejected key, and a
+ * budget of calls per minute. Both stop a caller from burning the provider's
+ * quota through this route.
+ */
+interface ProviderGuard {
+  pausedUntil: number
+  windowStart: number
+  calls: number
+}
+
+const newGuard = (): ProviderGuard => ({ pausedUntil: 0, windowStart: 0, calls: 0 })
+const guards = { finnhub: newGuard(), polygon: newGuard() }
+
+function mayCall(guard: ProviderGuard, now: number): boolean {
+  if (now < guard.pausedUntil) return false
+  if (now - guard.windowStart >= 60 * 1000) {
+    guard.windowStart = now
+    guard.calls = 0
+  }
+  if (guard.calls >= UPSTREAM_CALLS_PER_MINUTE) return false
+  guard.calls += 1
+  return true
+}
+
+type Lookup =
+  | { kind: 'quote'; quote: StockData }
+  /** The provider answered and has no such symbol. */
+  | { kind: 'unknown' }
+  /** The call failed (network, timeout, error status). */
+  | { kind: 'failed' }
+  /** The provider was not asked (paused or over budget). */
+  | { kind: 'skipped' }
+
+async function lookup(
+  guard: ProviderGuard,
+  fetcher: () => Promise<StockData | null>
+): Promise<Lookup> {
+  const now = Date.now()
+  if (!mayCall(guard, now)) return { kind: 'skipped' }
+  try {
+    const quote = await fetcher()
+    return quote ? { kind: 'quote', quote } : { kind: 'unknown' }
+  } catch (error) {
+    if (error instanceof UpstreamError) {
+      if (error.status === 429) {
+        const pause = Math.min(
+          Math.max(error.retryAfterMs ?? 0, RATE_LIMIT_PAUSE_MS),
+          MAX_PAUSE_MS
+        )
+        guard.pausedUntil = Math.max(guard.pausedUntil, now + pause)
+      } else if (error.status === 401 || error.status === 403) {
+        guard.pausedUntil = Math.max(guard.pausedUntil, now + AUTH_PAUSE_MS)
+      }
+    }
+    return { kind: 'failed' }
+  }
 }
 
 const quoteCache = new Map<string, { quote: StockData; expiresAt: number }>()
+/** Symbols that recently had no quote (unknown or failed): not asked again yet. */
+const negativeCache = new Map<string, number>()
+
+function boundedSet<V>(map: Map<string, V>, key: string, value: V) {
+  if (map.size >= MAX_CACHE_ENTRIES && !map.has(key)) map.clear()
+  map.set(key, value)
+}
 
 export interface QuotesResult {
   /** False when neither provider key is set: the caller should not expect data. */
@@ -143,8 +234,19 @@ export interface QuotesResult {
 }
 
 /**
- * Fetches quotes server-side: Finnhub first, Polygon for whatever Finnhub did
- * not return. Symbols are cached per instance for two minutes.
+ * Fetches quotes server-side and keeps upstream calls bounded:
+ *
+ * - A quote is cached per instance for two minutes.
+ * - Finnhub is asked first. Polygon is asked only for symbols whose Finnhub
+ *   call failed or was skipped (or when there is no Finnhub key). A symbol
+ *   Finnhub does not know is not sent to Polygon as well.
+ * - Unknown symbols are remembered for five minutes and failed lookups for
+ *   two, so repeating a request does not repeat the upstream calls.
+ * - Each provider has a per-minute call budget and is paused after a 429 or a
+ *   rejected key.
+ *
+ * All of this is per instance (see rate-limit.ts for what that means on
+ * serverless hosting).
  */
 export async function getQuotes(symbols: string[]): Promise<QuotesResult> {
   const finnhubKey = getProviderKey('FINNHUB_API_KEY')
@@ -153,26 +255,52 @@ export async function getQuotes(symbols: string[]): Promise<QuotesResult> {
 
   const now = Date.now()
   const found = new Map<string, StockData>()
-  let missing: string[] = []
+  let pending: string[] = []
   for (const symbol of symbols) {
     const cached = quoteCache.get(symbol)
     if (cached && cached.expiresAt > now) found.set(symbol, cached.quote)
-    else missing.push(symbol)
+    else if ((negativeCache.get(symbol) ?? 0) > now) continue
+    else pending.push(symbol)
   }
 
-  const remember = (quotes: StockData[]) => {
-    for (const quote of quotes) {
-      found.set(quote.symbol, quote)
-      quoteCache.set(quote.symbol, { quote, expiresAt: now + QUOTE_TTL_MS })
-    }
-    missing = missing.filter((symbol) => !found.has(symbol))
+  const failed = new Set<string>()
+  const ask = async (
+    guard: ProviderGuard,
+    fetcher: (symbol: string) => Promise<StockData | null>
+  ) => {
+    const asked = pending
+    const results = await Promise.all(
+      asked.map((symbol) => lookup(guard, () => fetcher(symbol)))
+    )
+    const next: string[] = []
+    results.forEach((result, index) => {
+      const symbol = asked[index]
+      if (result.kind === 'quote') {
+        found.set(symbol, result.quote)
+        boundedSet(quoteCache, symbol, {
+          quote: result.quote,
+          expiresAt: now + QUOTE_TTL_MS,
+        })
+        failed.delete(symbol)
+      } else if (result.kind === 'unknown') {
+        boundedSet(negativeCache, symbol, now + UNKNOWN_TTL_MS)
+        failed.delete(symbol)
+      } else {
+        if (result.kind === 'failed') failed.add(symbol)
+        next.push(symbol)
+      }
+    })
+    pending = next
   }
 
-  if (finnhubKey && missing.length > 0) {
-    remember(await fetchAll(missing, (s) => fetchFinnhub(s, finnhubKey)))
+  if (finnhubKey && pending.length > 0) {
+    await ask(guards.finnhub, (s) => fetchFinnhub(s, finnhubKey))
   }
-  if (polygonKey && missing.length > 0) {
-    remember(await fetchAll(missing, (s) => fetchPolygon(s, polygonKey)))
+  if (polygonKey && pending.length > 0) {
+    await ask(guards.polygon, (s) => fetchPolygon(s, polygonKey))
+  }
+  for (const symbol of failed) {
+    boundedSet(negativeCache, symbol, now + FAILURE_TTL_MS)
   }
 
   return {
@@ -184,7 +312,10 @@ export async function getQuotes(symbols: string[]): Promise<QuotesResult> {
   }
 }
 
-/** Test hook: clears the per-instance quote cache. */
+/** Test hook: clears the per-instance caches and provider guards. */
 export function clearQuoteCache(): void {
   quoteCache.clear()
+  negativeCache.clear()
+  guards.finnhub = newGuard()
+  guards.polygon = newGuard()
 }

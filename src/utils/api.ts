@@ -203,28 +203,37 @@ export const apiUtils = {
   },
 }
 
+// The server route accepts at most this many symbols per request
+const QUOTES_BATCH_SIZE = 10
+
 // Fetches quotes from this app's server-side route (keys never reach the browser)
 export async function fetchQuotes(symbols: string[]): Promise<StockData[]> {
-  if (symbols.length === 0) return []
-
-  // Sorted and de-duplicated so identical watchlists share one cached URL
+  // Sorted and de-duplicated so identical watchlists share cached URLs
   const list = [...new Set(symbols.map((s) => s.trim().toUpperCase()))]
     .filter(Boolean)
     .sort()
-    .join(',')
-  const response = await fetch(
-    `/api/market/quotes?symbols=${encodeURIComponent(list)}`
-  )
+  if (list.length === 0) return []
 
-  if (!response.ok) {
-    throw new Error(`Failed to fetch quotes: ${response.status}`)
+  const batches: string[][] = []
+  for (let i = 0; i < list.length; i += QUOTES_BATCH_SIZE) {
+    batches.push(list.slice(i, i + QUOTES_BATCH_SIZE))
   }
 
-  const data: { quotes?: StockData[] } = await response.json()
-  return data.quotes ?? []
+  const results = await Promise.all(
+    batches.map(async (batch) => {
+      const response = await fetch(
+        `/api/market/quotes?symbols=${encodeURIComponent(batch.join(','))}`
+      )
+      if (!response.ok) {
+        throw new Error(`Failed to fetch quotes: ${response.status}`)
+      }
+      const data: { quotes?: StockData[] } = await response.json()
+      return data.quotes ?? []
+    })
+  )
+  return results.flat()
 }
 
-// Helper function to generate mock stock data
 function generateMockStockData(symbols: string[]): StockData[] {
   return symbols.map((symbol) => {
     const basePrice = getBasePrice(symbol)

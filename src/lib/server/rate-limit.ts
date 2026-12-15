@@ -1,10 +1,13 @@
+import 'server-only'
+
 /**
  * Fixed-window, in-memory rate limiter.
  *
  * Limitation: the counters live in one server instance. On serverless hosting
  * (Netlify Functions) every instance has its own counters and they reset on a
  * cold start, so this slows a single abusive client down but is not a global
- * limit. A shared store would be needed for that.
+ * limit. A shared store would be needed for that. Nothing that costs money
+ * may rely on it: the AI route's bound is the claim in insight-store.ts.
  */
 
 export interface RateLimitResult {
@@ -56,11 +59,16 @@ export function createRateLimiter(options: {
   }
 }
 
-/** Best available client address behind Netlify's proxy; "unknown" when absent. */
+/**
+ * The client address used as the rate-limit key.
+ *
+ * Only `x-nf-client-connection-ip` is trusted: Netlify's edge sets it from the
+ * real connection. `x-forwarded-for` is not used, because a client can send
+ * any value in it and so pick a new bucket for every request. Where the
+ * Netlify header is absent (local dev, other hosts) every caller shares one
+ * bucket, which is strict but cannot be dodged.
+ */
 export function getClientIp(request: Request): string {
-  const netlifyIp = request.headers.get('x-nf-client-connection-ip')
-  if (netlifyIp) return netlifyIp.trim()
-  const forwarded = request.headers.get('x-forwarded-for')
-  if (forwarded) return forwarded.split(',')[0].trim()
-  return 'unknown'
+  const netlifyIp = request.headers.get('x-nf-client-connection-ip')?.trim()
+  return netlifyIp || 'unknown'
 }

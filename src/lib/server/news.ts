@@ -1,9 +1,14 @@
+import 'server-only'
 import { z } from 'zod'
 import type { NewsItem } from '@/types'
 import { getProviderKey } from './env'
 
 const REQUEST_TIMEOUT_MS = 8000
 const NEWS_TTL_MS = 15 * 60 * 1000
+/** After a failed call NewsAPI is not asked again for this long. */
+const FAILURE_PAUSE_MS = 2 * 60 * 1000
+/** Longer pause when NewsAPI says the quota is used up or rejects the key or plan. */
+const REFUSED_PAUSE_MS = 15 * 60 * 1000
 
 const newsApiSchema = z.object({
   articles: z.array(
@@ -45,13 +50,18 @@ export function mapNewsApiResponse(body: unknown): NewsItem[] {
 }
 
 let cached: { articles: NewsItem[]; expiresAt: number } | null = null
+/** Failures are remembered too, so a failing upstream is not called on every request. */
+let pausedUntil = 0
 
 export interface NewsResult {
   configured: boolean
   articles: NewsItem[]
 }
 
-/** Fetches US business headlines server-side; cached per instance for 15 minutes. */
+/**
+ * Fetches US business headlines server-side; cached per instance for 15
+ * minutes. A failure pauses upstream calls for a few minutes.
+ */
 export async function getBusinessNews(): Promise<NewsResult> {
   const key = getProviderKey('NEWS_API_KEY')
   if (!key) return { configured: false, articles: [] }
@@ -61,15 +71,29 @@ export async function getBusinessNews(): Promise<NewsResult> {
     return { configured: true, articles: cached.articles }
   }
 
-  const response = await fetch(
-    'https://newsapi.org/v2/top-headlines?country=us&category=business&pageSize=20',
-    {
-      headers: { 'X-Api-Key': key, 'User-Agent': 'market-mage' },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      cache: 'no-store',
-    }
-  )
-  if (!response.ok) throw new Error(`NewsAPI responded ${response.status}`)
+  if (now < pausedUntil) {
+    throw new Error('NewsAPI is paused after a recent failure')
+  }
+
+  let response: Response
+  try {
+    response = await fetch(
+      'https://newsapi.org/v2/top-headlines?country=us&category=business&pageSize=20',
+      {
+        headers: { 'X-Api-Key': key, 'User-Agent': 'market-mage' },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        cache: 'no-store',
+      }
+    )
+  } catch (error) {
+    pausedUntil = now + FAILURE_PAUSE_MS
+    throw error
+  }
+  if (!response.ok) {
+    const refused = [401, 403, 426, 429].includes(response.status)
+    pausedUntil = now + (refused ? REFUSED_PAUSE_MS : FAILURE_PAUSE_MS)
+    throw new Error(`NewsAPI responded ${response.status}`)
+  }
 
   const articles = mapNewsApiResponse(await response.json())
   cached = { articles, expiresAt: now + NEWS_TTL_MS }
@@ -79,4 +103,5 @@ export async function getBusinessNews(): Promise<NewsResult> {
 /** Test hook: clears the per-instance news cache. */
 export function clearNewsCache(): void {
   cached = null
+  pausedUntil = 0
 }

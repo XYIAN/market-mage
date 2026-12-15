@@ -20,9 +20,10 @@ export async function GET(request: Request) {
     const result = await getBusinessNews()
     return NextResponse.json(result, {
       headers: {
-        'Cache-Control': result.configured
-          ? 'public, max-age=0, s-maxage=900, stale-while-revalidate=1800'
-          : 'no-store',
+        'Cache-Control':
+          result.configured && result.articles.length > 0
+            ? 'public, max-age=0, s-maxage=900, stale-while-revalidate=1800'
+            : 'no-store',
       },
     })
   } catch (error) {
