@@ -20,6 +20,10 @@ updates:
         versions: ['>=11']
       - dependency-name: primeicons
         versions: ['>=8']
+      # PrimeFlex 4 writes its colour classes against --p-* variables, which no
+      # PrimeReact 10 theme defines, so they render as nothing. Stay on PrimeFlex 3.
+      - dependency-name: primeflex
+        versions: ['>=4']
       # 11.1.13 hung inside the Netlify function (issue #26); 10.0.11 is the
       # tested version and the last line before the tracing wrapper (10.2).
       - dependency-name: '@netlify/blobs'
