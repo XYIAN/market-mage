@@ -268,12 +268,13 @@ class CryptoService {
   private async getBinanceData(): Promise<CryptoData[]> {
     try {
       const tickers = await this.fetchBinanceTickers()
-      const usdtPairs = tickers
-        .filter((ticker) => ticker.symbol.endsWith('USDT'))
+      // Binance.US quotes these pairs in USD (BTCUSD); USDT pairs are accepted too.
+      const usdPairs = tickers
+        .filter((ticker) => /^[A-Z0-9]+USDT?$/.test(ticker.symbol))
         .slice(0, 10)
 
-      return usdtPairs.map((ticker) => {
-        const symbol = ticker.symbol.replace('USDT', '')
+      return usdPairs.map((ticker) => {
+        const symbol = ticker.symbol.replace(/USDT?$/, '')
         const price = parseFloat(ticker.lastPrice)
         const changePercent = parseFloat(ticker.priceChangePercent)
         const volume = parseFloat(ticker.volume)
