@@ -1,21 +1,38 @@
 import { NextResponse } from 'next/server'
+import { getBinanceTickers } from '@/lib/server/binance'
+import { createRateLimiter, getClientIp } from '@/lib/server/rate-limit'
 
-export async function GET() {
+export const dynamic = 'force-dynamic'
+
+// Per instance only; see src/lib/server/rate-limit.ts for the limitation.
+// The upstream call itself is also cached in memory (src/lib/server/binance.ts).
+const limiter = createRateLimiter({ limit: 30, windowMs: 60 * 1000 })
+
+export async function GET(request: Request) {
+  const rate = limiter.check(getClientIp(request))
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(rate.retryAfterSeconds) },
+      }
+    )
+  }
+
   try {
-    const response = await fetch('https://api.binance.com/api/v3/ticker/24hr', {
+    const data = await getBinanceTickers()
+    return NextResponse.json(data, {
       headers: {
-        'User-Agent': 'Market-Mage/2.0.0',
+        'Cache-Control':
+          'public, max-age=0, s-maxage=60, stale-while-revalidate=120',
       },
     })
-
-    if (!response.ok) {
-      throw new Error(`Binance API error: ${response.status}`)
-    }
-
-    const data = await response.json()
-    return NextResponse.json(data)
   } catch (error) {
-    console.error('Error fetching Binance data:', error)
+    console.error(
+      'Error fetching Binance.US data:',
+      error instanceof Error ? error.message : 'unknown error'
+    )
     return NextResponse.json(
       { error: 'Failed to fetch Binance data' },
       { status: 500 }
