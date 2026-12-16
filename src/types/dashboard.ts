@@ -114,7 +114,7 @@ export const DASHBOARD_SECTIONS: DashboardSectionOption[] = [
     type: 'portfolio-overview',
     name: 'Portfolio Overview',
     description: 'Overall portfolio performance and allocation',
-    icon: 'pi pi-pie-chart',
+    icon: 'pi pi-chart-pie',
     availableFor: ['market'],
   },
 ]
@@ -143,7 +143,7 @@ export const DASHBOARD_PRESETS: DashboardPreset[] = [
     description: 'Full crypto dashboard with AI insights',
     type: 'crypto',
     sections: ['asset-tracker', 'ai-oracle', 'insights', 'market-overview'],
-    icon: 'pi pi-rocket',
+    icon: 'pi pi-bolt',
   },
   {
     id: 'market-basic',
