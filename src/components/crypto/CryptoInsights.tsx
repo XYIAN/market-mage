@@ -7,6 +7,7 @@ import { Dropdown } from 'primereact/dropdown'
 import { Button } from 'primereact/button'
 import { CryptoAsset } from '@/types/crypto'
 import { SampleDataNotice } from '@/components/common'
+import { formatPrice } from '@/utils/price'
 
 interface CryptoInsightsProps {
   assets: CryptoAsset[]
@@ -152,7 +153,7 @@ export function CryptoInsights({ assets }: CryptoInsightsProps) {
                   {selectedAsset.name} ({selectedAsset.symbol})
                 </h4>
                 <p className="text-sm text-gray-400">
-                  Current Price: ${selectedAsset.price.toLocaleString()}
+                  Current Price: ${formatPrice(selectedAsset.price)}
                 </p>
               </div>
               <div className="text-right">
@@ -196,8 +197,8 @@ export function CryptoInsights({ assets }: CryptoInsightsProps) {
             <div className="bg-gray-800 rounded-lg p-4 text-center">
               <p className="text-sm text-gray-400">Price Range</p>
               <p className="text-lg font-semibold">
-                ${(selectedAsset.price * 0.9).toFixed(2)} - $
-                {(selectedAsset.price * 1.1).toFixed(2)}
+                ${formatPrice(selectedAsset.price * 0.9)} - $
+                {formatPrice(selectedAsset.price * 1.1)}
               </p>
             </div>
           </div>

@@ -5,6 +5,16 @@ import {
   createCacheKey,
 } from '@/utils/cache'
 import { historicalDataService } from './historicalDataService'
+import { priceString } from '@/utils/price'
+
+/**
+ * Binance.US pairs with fewer trades than this in 24 hours are left out: their
+ * last price can be hours old (LTCUSD had 3 trades and DOTUSD 5 on
+ * 2026-12-15). A stale price shown as current is worse than no row. Coinbase
+ * rows come first and win the de-duplication, so a coin Coinbase also lists
+ * still appears with the Coinbase price.
+ */
+export const MIN_BINANCE_TRADES_24H = 100
 
 interface CoinbaseProduct {
   id: string
@@ -103,8 +113,6 @@ export interface CryptoData {
   /** Coinbase / Binance.US: price x 24h volume (value traded), not market cap. */
   marketCap: number
   lastUpdated: string
-  /** True for the generated fallback list. */
-  isSample?: boolean
 }
 
 export interface MarketStats {
@@ -130,10 +138,13 @@ class CryptoService {
       clearInterval(this.refreshInterval)
     }
 
-    this.refreshInterval = setInterval(() => {
-      console.log('Auto-refreshing crypto data...')
-      this.invalidateCache()
-    }, 10 * 60 * 1000) // 10 minutes
+    this.refreshInterval = setInterval(
+      () => {
+        console.log('Auto-refreshing crypto data...')
+        this.invalidateCache()
+      },
+      10 * 60 * 1000
+    ) // 10 minutes
   }
 
   async fetchProducts(): Promise<CoinbaseProduct[]> {
@@ -199,21 +210,23 @@ class CryptoService {
     return withCache(
       CACHE_KEYS.CRYPTO_DATA,
       async () => {
-        try {
-          // Fetch from Coinbase and Binance in parallel
-          const [coinbaseData, binanceData] = await Promise.all([
-            this.getCoinbaseData(),
-            this.getBinanceData(),
-          ])
+        // Fetch from Coinbase and Binance in parallel. Each returns [] when
+        // its source fails, so one source is enough.
+        const [coinbaseData, binanceData] = await Promise.all([
+          this.getCoinbaseData(),
+          this.getBinanceData(),
+        ])
 
-          // Combine and deduplicate
-          const allData: CryptoData[] = [...coinbaseData, ...binanceData]
-          const uniqueData = this.removeDuplicates(allData)
-          return uniqueData.slice(0, 20)
-        } catch (error) {
-          console.error('Error fetching crypto data:', error)
-          return this.getFallbackCryptoData()
+        // Combine and deduplicate
+        const allData: CryptoData[] = [...coinbaseData, ...binanceData]
+        const uniqueData = this.removeDuplicates(allData)
+        if (uniqueData.length === 0) {
+          // No sample rows: made-up prices and traded values would be shown
+          // as if live. Throwing also keeps withCache from storing an empty
+          // answer, so the next request tries the sources again.
+          throw new Error('Live crypto prices are unavailable right now')
         }
+        return uniqueData.slice(0, 20)
       },
       this.CRYPTO_CACHE_TTL
     )
@@ -246,7 +259,7 @@ class CryptoService {
           return {
             symbol: product.base_currency,
             name: product.display_name,
-            price: currentPrice.toFixed(2),
+            price: priceString(currentPrice),
             change: historicalDataService.formatChangeDisplay(
               changeData.changePercent
             ),
@@ -274,6 +287,7 @@ class CryptoService {
       // Binance.US quotes these pairs in USD (BTCUSD); USDT pairs are accepted too.
       const usdPairs = tickers
         .filter((ticker) => /^[A-Z0-9]+USDT?$/.test(ticker.symbol))
+        .filter((ticker) => ticker.count >= MIN_BINANCE_TRADES_24H)
         .slice(0, 10)
 
       return usdPairs.map((ticker) => {
@@ -285,7 +299,7 @@ class CryptoService {
         return {
           symbol,
           name: symbol,
-          price: price.toFixed(2),
+          price: priceString(price),
           change: `${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(
             2
           )}%`,
@@ -306,7 +320,7 @@ class CryptoService {
       return data.map((coin) => ({
         symbol: coin.symbol.toUpperCase(),
         name: coin.name,
-        price: coin.current_price.toFixed(2),
+        price: priceString(coin.current_price),
         change: `${
           coin.price_change_percentage_24h >= 0 ? '+' : ''
         }${coin.price_change_percentage_24h.toFixed(2)}%`,
@@ -330,61 +344,6 @@ class CryptoService {
       seen.add(key)
       return true
     })
-  }
-
-  private getFallbackCryptoData(): CryptoData[] {
-    return [
-      {
-        symbol: 'BTC',
-        name: 'Bitcoin',
-        price: '45000.00',
-        change: '+2.5%',
-        volume: '1,234,567',
-        marketCap: 800000000000,
-        lastUpdated: new Date().toISOString(),
-        isSample: true,
-      },
-      {
-        symbol: 'ETH',
-        name: 'Ethereum',
-        price: '3200.00',
-        change: '+1.8%',
-        volume: '987,654',
-        marketCap: 350000000000,
-        lastUpdated: new Date().toISOString(),
-        isSample: true,
-      },
-      {
-        symbol: 'ADA',
-        name: 'Cardano',
-        price: '1.50',
-        change: '-0.5%',
-        volume: '456,789',
-        marketCap: 50000000000,
-        lastUpdated: new Date().toISOString(),
-        isSample: true,
-      },
-      {
-        symbol: 'SOL',
-        name: 'Solana',
-        price: '120.00',
-        change: '+3.2%',
-        volume: '789,123',
-        marketCap: 40000000000,
-        lastUpdated: new Date().toISOString(),
-        isSample: true,
-      },
-      {
-        symbol: 'DOT',
-        name: 'Polkadot',
-        price: '25.00',
-        change: '+1.1%',
-        volume: '234,567',
-        marketCap: 25000000000,
-        lastUpdated: new Date().toISOString(),
-        isSample: true,
-      },
-    ]
   }
 
   calculateMarketStats(cryptoData: CryptoData[]): MarketStats | null {
