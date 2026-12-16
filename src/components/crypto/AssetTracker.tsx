@@ -177,6 +177,12 @@ export function AssetTracker({ assets, onAssetsChange }: AssetTrackerProps) {
               <ProgressSpinner style={{ width: '30px', height: '30px' }} />
             </div>
           )}
+          {!coinsLoading && cryptoData.length === 0 && (
+            <p className="text-sm text-gray-400">
+              Live prices are unavailable right now, so no assets can be added.
+              Try again in a few minutes.
+            </p>
+          )}
         </div>
       </Dialog>
     </Card>

@@ -113,8 +113,6 @@ export interface CryptoData {
   /** Coinbase / Binance.US: price x 24h volume (value traded), not market cap. */
   marketCap: number
   lastUpdated: string
-  /** True for the generated fallback list. */
-  isSample?: boolean
 }
 
 export interface MarketStats {
@@ -212,21 +210,23 @@ class CryptoService {
     return withCache(
       CACHE_KEYS.CRYPTO_DATA,
       async () => {
-        try {
-          // Fetch from Coinbase and Binance in parallel
-          const [coinbaseData, binanceData] = await Promise.all([
-            this.getCoinbaseData(),
-            this.getBinanceData(),
-          ])
+        // Fetch from Coinbase and Binance in parallel. Each returns [] when
+        // its source fails, so one source is enough.
+        const [coinbaseData, binanceData] = await Promise.all([
+          this.getCoinbaseData(),
+          this.getBinanceData(),
+        ])
 
-          // Combine and deduplicate
-          const allData: CryptoData[] = [...coinbaseData, ...binanceData]
-          const uniqueData = this.removeDuplicates(allData)
-          return uniqueData.slice(0, 20)
-        } catch (error) {
-          console.error('Error fetching crypto data:', error)
-          return this.getFallbackCryptoData()
+        // Combine and deduplicate
+        const allData: CryptoData[] = [...coinbaseData, ...binanceData]
+        const uniqueData = this.removeDuplicates(allData)
+        if (uniqueData.length === 0) {
+          // No sample rows: made-up prices and traded values would be shown
+          // as if live. Throwing also keeps withCache from storing an empty
+          // answer, so the next request tries the sources again.
+          throw new Error('Live crypto prices are unavailable right now')
         }
+        return uniqueData.slice(0, 20)
       },
       this.CRYPTO_CACHE_TTL
     )
@@ -344,61 +344,6 @@ class CryptoService {
       seen.add(key)
       return true
     })
-  }
-
-  private getFallbackCryptoData(): CryptoData[] {
-    return [
-      {
-        symbol: 'BTC',
-        name: 'Bitcoin',
-        price: '45000.00',
-        change: '+2.5%',
-        volume: '1,234,567',
-        marketCap: 800000000000,
-        lastUpdated: new Date().toISOString(),
-        isSample: true,
-      },
-      {
-        symbol: 'ETH',
-        name: 'Ethereum',
-        price: '3200.00',
-        change: '+1.8%',
-        volume: '987,654',
-        marketCap: 350000000000,
-        lastUpdated: new Date().toISOString(),
-        isSample: true,
-      },
-      {
-        symbol: 'ADA',
-        name: 'Cardano',
-        price: '1.50',
-        change: '-0.5%',
-        volume: '456,789',
-        marketCap: 50000000000,
-        lastUpdated: new Date().toISOString(),
-        isSample: true,
-      },
-      {
-        symbol: 'SOL',
-        name: 'Solana',
-        price: '120.00',
-        change: '+3.2%',
-        volume: '789,123',
-        marketCap: 40000000000,
-        lastUpdated: new Date().toISOString(),
-        isSample: true,
-      },
-      {
-        symbol: 'DOT',
-        name: 'Polkadot',
-        price: '25.00',
-        change: '+1.1%',
-        volume: '234,567',
-        marketCap: 25000000000,
-        lastUpdated: new Date().toISOString(),
-        isSample: true,
-      },
-    ]
   }
 
   calculateMarketStats(cryptoData: CryptoData[]): MarketStats | null {

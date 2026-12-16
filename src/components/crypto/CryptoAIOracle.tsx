@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect } from 'react'
 import { Card } from 'primereact/card'
 import { Button } from 'primereact/button'
 import { Chip } from 'primereact/chip'
@@ -20,17 +21,22 @@ export function CryptoAIOracle({
   onRefreshCountChange,
   lastRefresh,
 }: CryptoAIOracleProps) {
-  const { insight, loading, error, generateInsight } = useAIInsight()
+  const { insight, loading, error, loadInsight, generateInsight } =
+    useAIInsight()
 
-  const maxRefreshes = 5
-  const remainingRefreshes = maxRefreshes - refreshCount
-  const canRefresh = remainingRefreshes > 0
+  // Today's insight, if this browser already fetched it, is in localStorage
+  // until the end of the day.
+  useEffect(() => {
+    loadInsight()
+  }, [loadInsight])
 
-  // Shows the model's answer from /api/ai-insight. That is one general
-  // market commentary per day, shared by every visitor; it is not an
-  // analysis of the assets selected here, and the card says so.
-  const generateCryptoInsights = async () => {
-    if (!canRefresh) return
+  // /api/ai-insight serves one general market commentary per day, shared by
+  // every visitor; it is not an analysis of the assets selected here, and
+  // the card says so. Asking again the same day returns the same text, so
+  // the button is offered only while no insight for today is loaded.
+  const hasTodaysInsight = insight !== null
+  const fetchTodaysInsight = async () => {
+    if (hasTodaysInsight) return
     if (await generateInsight()) {
       onRefreshCountChange(refreshCount + 1)
     }
@@ -58,26 +64,20 @@ export function CryptoAIOracle({
         <h3 className="text-lg font-semibold">
           Today&apos;s AI market insight
         </h3>
-        <div className="flex items-center space-x-2">
-          <Chip
-            label={`${remainingRefreshes}/${maxRefreshes} refreshes left`}
-            className={
-              remainingRefreshes > 2
-                ? 'bg-green-100 text-green-800'
-                : remainingRefreshes > 0
-                  ? 'bg-yellow-100 text-yellow-800'
-                  : 'bg-red-100 text-red-800'
-            }
-          />
+        {hasTodaysInsight ? (
+          <span className="text-xs text-gray-500">
+            One insight per day; the next one comes tomorrow
+          </span>
+        ) : (
           <Button
-            label="Get Insights"
+            label="Get today's insight"
             icon="pi pi-refresh"
-            onClick={generateCryptoInsights}
-            disabled={!canRefresh || loading}
+            onClick={fetchTodaysInsight}
+            disabled={loading}
             loading={loading}
             className="p-button-sm"
           />
-        </div>
+        )}
       </div>
 
       {assets.length === 0 ? (
@@ -94,13 +94,13 @@ export function CryptoAIOracle({
           <p className="text-gray-500 mb-4">
             {error
               ? `Could not load an insight: ${error}`
-              : 'No insight loaded yet'}
+              : "Today's insight has not been loaded in this browser yet"}
           </p>
           <Button
-            label="Generate First Insight"
+            label="Get today's insight"
             icon="pi pi-magic"
-            onClick={generateCryptoInsights}
-            disabled={!canRefresh}
+            onClick={fetchTodaysInsight}
+            disabled={loading}
           />
         </div>
       ) : (
