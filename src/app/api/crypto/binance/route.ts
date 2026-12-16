@@ -1,48 +1,28 @@
 import { NextResponse } from 'next/server'
+import { getBinanceTickers } from '@/lib/server/binance'
+import { createRateLimiter, getClientIp } from '@/lib/server/rate-limit'
 
-/**
- * Binance.US, not api.binance.com: the global exchange answers 451 to US
- * hosts, Netlify functions included. Binance.US returns the same ticker shape.
- *
- * Only a fixed list of USD pairs is requested, instead of every ticker on the
- * exchange (a ~1 MB body, and the heaviest request weight).
- */
-const BINANCE_SYMBOLS = [
-  'BTCUSD',
-  'ETHUSD',
-  'SOLUSD',
-  'XRPUSD',
-  'ADAUSD',
-  'DOGEUSD',
-  'LTCUSD',
-  'LINKUSD',
-  'AVAXUSD',
-  'DOTUSD',
-] as const
+export const dynamic = 'force-dynamic'
 
-const BINANCE_TICKER_URL = `https://api.binance.us/api/v3/ticker/24hr?symbols=${encodeURIComponent(
-  JSON.stringify(BINANCE_SYMBOLS)
-)}`
+// Per instance only; see src/lib/server/rate-limit.ts for the limitation.
+// The upstream call itself is also cached in memory (src/lib/server/binance.ts).
+const limiter = createRateLimiter({ limit: 30, windowMs: 60 * 1000 })
 
-const REQUEST_TIMEOUT_MS = 8000
+export async function GET(request: Request) {
+  const rate = limiter.check(getClientIp(request))
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(rate.retryAfterSeconds) },
+      }
+    )
+  }
 
-export async function GET() {
   try {
-    const response = await fetch(BINANCE_TICKER_URL, {
-      headers: {
-        'User-Agent': 'Market-Mage/2.0.0',
-      },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      cache: 'no-store',
-    })
-
-    if (!response.ok) {
-      throw new Error(`Binance.US API error: ${response.status}`)
-    }
-
-    const data = await response.json()
+    const data = await getBinanceTickers()
     return NextResponse.json(data, {
-      // The URL has no query string, so a short shared cache is safe here.
       headers: {
         'Cache-Control':
           'public, max-age=0, s-maxage=60, stale-while-revalidate=120',

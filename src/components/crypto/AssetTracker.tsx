@@ -15,6 +15,7 @@ import { ProgressSpinner } from 'primereact/progressspinner'
 import { CryptoAsset } from '@/types/crypto'
 import { CryptoData } from '@/types'
 import { useCoinbaseData } from '@/hooks/useCoinbaseData'
+import { formatPrice } from '@/utils/price'
 
 interface AssetTrackerProps {
   assets: CryptoAsset[]
@@ -65,13 +66,7 @@ export function AssetTracker({ assets, onAssetsChange }: AssetTrackerProps) {
   }
 
   const priceBodyTemplate = (rowData: CryptoAsset) => (
-    <span className="font-semibold">
-      $
-      {rowData.price.toLocaleString(undefined, {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })}
-    </span>
+    <span className="font-semibold">${formatPrice(rowData.price)}</span>
   )
 
   const changeBodyTemplate = (rowData: CryptoAsset) => (

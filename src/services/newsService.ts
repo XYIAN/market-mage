@@ -2,6 +2,13 @@ import { cacheManager, CACHE_KEYS, withCache } from '@/utils/cache'
 import { NewsItem } from '@/types'
 import { apiUtils } from '@/utils/api'
 
+class NoLiveNewsError extends Error {
+  constructor() {
+    super('No live headlines')
+    this.name = 'NoLiveNewsError'
+  }
+}
+
 interface PopularInsight {
   id: string
   title: string
@@ -112,15 +119,28 @@ class NewsService {
   /**
    * Stock-market headlines from the app's own `/api/news` route (NewsAPI,
    * called server-side). The browser used to call Yahoo Finance directly,
-   * which CORS blocks on every load; `apiUtils.fetchNews` falls back to
-   * sample headlines when the route has nothing.
+   * which CORS blocks on every load. Falls back to sample headlines, uncached,
+   * when the route fails or has nothing.
    */
   async getStockNews(): Promise<NewsItem[]> {
-    return withCache(
-      `${CACHE_KEYS.NEWS_DATA}_stock`,
-      () => apiUtils.fetchNews(),
-      this.NEWS_CACHE_TTL
-    )
+    try {
+      // Only live headlines are cached. A sample fallback must not be, or it
+      // would hide real news for the whole TTL after one failed request.
+      return await withCache(
+        `${CACHE_KEYS.NEWS_DATA}_stock`,
+        async () => {
+          const articles = await apiUtils.fetchLiveNews()
+          if (articles.length === 0) throw new NoLiveNewsError()
+          return articles
+        },
+        this.NEWS_CACHE_TTL
+      )
+    } catch (error) {
+      if (!(error instanceof NoLiveNewsError)) {
+        console.error('Error fetching news:', error)
+      }
+      return apiUtils.getSampleNews()
+    }
   }
 
   async getPopularInsights(): Promise<PopularInsight[]> {
