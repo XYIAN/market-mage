@@ -47,3 +47,27 @@ describe('newsService.getStockNews', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('newsService.getStockNews fallback', () => {
+  it.each([429, 502])(
+    'does not cache sample headlines after a %s, so live news shows once the route recovers',
+    async (status) => {
+      mockFetch(() => jsonResponse({ error: 'x' }, status))
+      const first = await newsService.getStockNews()
+      expect(first.every((item) => item.url === '#')).toBe(true)
+
+      mockFetch(() => jsonResponse({ configured: true, articles: [article] }))
+      expect(await newsService.getStockNews()).toEqual([article])
+    }
+  )
+
+  it('asks the route again while it has no live headlines', async () => {
+    mockFetch(() => jsonResponse({ configured: false, articles: [] }))
+    await newsService.getStockNews()
+    const fetchMock = mockFetch(() =>
+      jsonResponse({ configured: false, articles: [] })
+    )
+    await newsService.getStockNews()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})

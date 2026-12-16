@@ -77,109 +77,114 @@ export const apiUtils = {
     }
   },
 
-  // Fetch financial news
+  /**
+   * Live headlines from the app's own /api/news route. Throws when the route
+   * fails (429, 502, network); returns [] when no key is configured or there
+   * is nothing to show. Never returns sample data.
+   */
+  fetchLiveNews: async (): Promise<NewsItem[]> => {
+    const response = await fetch('/api/news')
+    if (!response.ok) {
+      throw new Error(`Failed to fetch news: ${response.status}`)
+    }
+    const data: { articles?: NewsItem[] } = await response.json()
+    return data.articles ?? []
+  },
+
+  /** Sample headlines, for when no live news is available. */
+  getSampleNews: (): NewsItem[] => [
+    {
+      id: 'mock-1',
+      title: 'Market Update: Tech Stocks Rally on Strong Earnings',
+      description:
+        'Major technology companies report better-than-expected quarterly results, driving market optimism.',
+      url: '#',
+      publishedAt: new Date().toISOString(),
+      source: 'Market News',
+      sentiment: 'neutral',
+    },
+    {
+      id: 'mock-2',
+      title: 'Federal Reserve Signals Potential Rate Changes',
+      description:
+        'Central bank officials hint at possible adjustments to monetary policy in upcoming meetings.',
+      url: '#',
+      publishedAt: new Date().toISOString(),
+      source: 'Financial Times',
+      sentiment: 'neutral',
+    },
+    {
+      id: 'mock-3',
+      title: 'Oil Prices Stabilize After Recent Volatility',
+      description:
+        'Crude oil markets find equilibrium following weeks of geopolitical uncertainty.',
+      url: '#',
+      publishedAt: new Date().toISOString(),
+      source: 'Energy Report',
+      sentiment: 'neutral',
+    },
+    {
+      id: 'mock-4',
+      title: 'Cryptocurrency Market Shows Signs of Recovery',
+      description:
+        'Bitcoin and Ethereum lead digital asset rally as institutional adoption continues to grow.',
+      url: '#',
+      publishedAt: new Date().toISOString(),
+      source: 'Crypto Daily',
+      sentiment: 'neutral',
+    },
+    {
+      id: 'mock-5',
+      title: 'Global Markets React to Economic Data Release',
+      description:
+        'International markets respond to latest economic indicators and policy announcements.',
+      url: '#',
+      publishedAt: new Date().toISOString(),
+      source: 'Global Finance',
+      sentiment: 'neutral',
+    },
+    {
+      id: 'mock-6',
+      title: 'Earnings Season Brings Mixed Results',
+      description:
+        'Corporate earnings reports show varied performance across different market sectors.',
+      url: '#',
+      publishedAt: new Date().toISOString(),
+      source: 'Earnings Watch',
+      sentiment: 'neutral',
+    },
+    {
+      id: 'mock-7',
+      title: 'Green Energy Stocks Continue Momentum',
+      description:
+        'Renewable energy sector maintains strong performance amid climate policy developments.',
+      url: '#',
+      publishedAt: new Date().toISOString(),
+      source: 'Green Finance',
+      sentiment: 'neutral',
+    },
+    {
+      id: 'mock-8',
+      title: 'Retail Sector Adapts to Digital Transformation',
+      description:
+        'Traditional retailers embrace e-commerce and digital technologies to meet changing consumer demands.',
+      url: '#',
+      publishedAt: new Date().toISOString(),
+      source: 'Retail Insights',
+      sentiment: 'neutral',
+    },
+  ],
+
+  // Live headlines, or sample headlines when there are none.
   fetchNews: async (): Promise<NewsItem[]> => {
     let articles: NewsItem[] = []
     try {
-      const response = await fetch('/api/news')
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch news: ${response.status}`)
-      }
-
-      const data: { articles?: NewsItem[] } = await response.json()
-      articles = data.articles ?? []
+      articles = await apiUtils.fetchLiveNews()
     } catch (error) {
       console.error('Error fetching news:', error)
     }
-
-    if (articles.length > 0) {
-      return articles
-    }
-
     // No key configured, an upstream failure or an empty answer: sample headlines.
-    return [
-      {
-        id: 'mock-1',
-        title: 'Market Update: Tech Stocks Rally on Strong Earnings',
-        description:
-          'Major technology companies report better-than-expected quarterly results, driving market optimism.',
-        url: '#',
-        publishedAt: new Date().toISOString(),
-        source: 'Market News',
-        sentiment: 'neutral',
-      },
-      {
-        id: 'mock-2',
-        title: 'Federal Reserve Signals Potential Rate Changes',
-        description:
-          'Central bank officials hint at possible adjustments to monetary policy in upcoming meetings.',
-        url: '#',
-        publishedAt: new Date().toISOString(),
-        source: 'Financial Times',
-        sentiment: 'neutral',
-      },
-      {
-        id: 'mock-3',
-        title: 'Oil Prices Stabilize After Recent Volatility',
-        description:
-          'Crude oil markets find equilibrium following weeks of geopolitical uncertainty.',
-        url: '#',
-        publishedAt: new Date().toISOString(),
-        source: 'Energy Report',
-        sentiment: 'neutral',
-      },
-      {
-        id: 'mock-4',
-        title: 'Cryptocurrency Market Shows Signs of Recovery',
-        description:
-          'Bitcoin and Ethereum lead digital asset rally as institutional adoption continues to grow.',
-        url: '#',
-        publishedAt: new Date().toISOString(),
-        source: 'Crypto Daily',
-        sentiment: 'neutral',
-      },
-      {
-        id: 'mock-5',
-        title: 'Global Markets React to Economic Data Release',
-        description:
-          'International markets respond to latest economic indicators and policy announcements.',
-        url: '#',
-        publishedAt: new Date().toISOString(),
-        source: 'Global Finance',
-        sentiment: 'neutral',
-      },
-      {
-        id: 'mock-6',
-        title: 'Earnings Season Brings Mixed Results',
-        description:
-          'Corporate earnings reports show varied performance across different market sectors.',
-        url: '#',
-        publishedAt: new Date().toISOString(),
-        source: 'Earnings Watch',
-        sentiment: 'neutral',
-      },
-      {
-        id: 'mock-7',
-        title: 'Green Energy Stocks Continue Momentum',
-        description:
-          'Renewable energy sector maintains strong performance amid climate policy developments.',
-        url: '#',
-        publishedAt: new Date().toISOString(),
-        source: 'Green Finance',
-        sentiment: 'neutral',
-      },
-      {
-        id: 'mock-8',
-        title: 'Retail Sector Adapts to Digital Transformation',
-        description:
-          'Traditional retailers embrace e-commerce and digital technologies to meet changing consumer demands.',
-        url: '#',
-        publishedAt: new Date().toISOString(),
-        source: 'Retail Insights',
-        sentiment: 'neutral',
-      },
-    ]
+    return articles.length > 0 ? articles : apiUtils.getSampleNews()
   },
 
   // Generate (or fetch today's cached) AI market commentary.

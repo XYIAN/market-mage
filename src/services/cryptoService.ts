@@ -5,6 +5,16 @@ import {
   createCacheKey,
 } from '@/utils/cache'
 import { historicalDataService } from './historicalDataService'
+import { priceString } from '@/utils/price'
+
+/**
+ * Binance.US pairs with fewer trades than this in 24 hours are left out: their
+ * last price can be hours old (LTCUSD had 3 trades and DOTUSD 5 on
+ * 2026-12-15). A stale price shown as current is worse than no row. Coinbase
+ * rows come first and win the de-duplication, so a coin Coinbase also lists
+ * still appears with the Coinbase price.
+ */
+export const MIN_BINANCE_TRADES_24H = 100
 
 interface CoinbaseProduct {
   id: string
@@ -127,10 +137,13 @@ class CryptoService {
       clearInterval(this.refreshInterval)
     }
 
-    this.refreshInterval = setInterval(() => {
-      console.log('Auto-refreshing crypto data...')
-      this.invalidateCache()
-    }, 10 * 60 * 1000) // 10 minutes
+    this.refreshInterval = setInterval(
+      () => {
+        console.log('Auto-refreshing crypto data...')
+        this.invalidateCache()
+      },
+      10 * 60 * 1000
+    ) // 10 minutes
   }
 
   async fetchProducts(): Promise<CoinbaseProduct[]> {
@@ -243,7 +256,7 @@ class CryptoService {
           return {
             symbol: product.base_currency,
             name: product.display_name,
-            price: currentPrice.toFixed(2),
+            price: priceString(currentPrice),
             change: historicalDataService.formatChangeDisplay(
               changeData.changePercent
             ),
@@ -271,6 +284,7 @@ class CryptoService {
       // Binance.US quotes these pairs in USD (BTCUSD); USDT pairs are accepted too.
       const usdPairs = tickers
         .filter((ticker) => /^[A-Z0-9]+USDT?$/.test(ticker.symbol))
+        .filter((ticker) => ticker.count >= MIN_BINANCE_TRADES_24H)
         .slice(0, 10)
 
       return usdPairs.map((ticker) => {
@@ -282,7 +296,7 @@ class CryptoService {
         return {
           symbol,
           name: symbol,
-          price: price.toFixed(2),
+          price: priceString(price),
           change: `${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(
             2
           )}%`,
@@ -303,7 +317,7 @@ class CryptoService {
       return data.map((coin) => ({
         symbol: coin.symbol.toUpperCase(),
         name: coin.name,
-        price: coin.current_price.toFixed(2),
+        price: priceString(coin.current_price),
         change: `${
           coin.price_change_percentage_24h >= 0 ? '+' : ''
         }${coin.price_change_percentage_24h.toFixed(2)}%`,

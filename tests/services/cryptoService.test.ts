@@ -26,10 +26,14 @@ const products = [
   { id: 'OFF-USD', base_currency: 'OFF', quote_currency: 'USD', display_name: 'OFF/USD', status: 'online', trading_disabled: true },
 ]
 const binanceTickers = [
-  { symbol: 'ETHUSD', lastPrice: '2000.456', priceChangePercent: '-1.5', volume: '10' },
-  { symbol: 'BTCUSD', lastPrice: '1.00', priceChangePercent: '3', volume: '1' },
-  { symbol: 'SOLUSDT', lastPrice: '150', priceChangePercent: '0.25', volume: '3' },
-  { symbol: 'ETHBTC', lastPrice: '0.05', priceChangePercent: '0', volume: '1' },
+  { symbol: 'ETHUSD', lastPrice: '2000.456', priceChangePercent: '-1.5', volume: '10', count: 22296 },
+  { symbol: 'BTCUSD', lastPrice: '1.00', priceChangePercent: '3', volume: '1', count: 44154 },
+  { symbol: 'SOLUSDT', lastPrice: '150', priceChangePercent: '0.25', volume: '3', count: 13010 },
+  { symbol: 'ETHBTC', lastPrice: '0.05', priceChangePercent: '0', volume: '1', count: 500 },
+  // Sub-dollar price, enough trades.
+  { symbol: 'DOGEUSD', lastPrice: '0.04429', priceChangePercent: '1', volume: '4000000', count: 1014 },
+  // Thin pair: 3 trades in 24 h, so its last price may be hours old.
+  { symbol: 'LTCUSD', lastPrice: '39.86', priceChangePercent: '0', volume: '0.8', count: 3 },
 ]
 
 function mockUpstreams(overrides: Record<string, () => Response> = {}) {
@@ -95,5 +99,20 @@ describe('cryptoService.getCryptoData', () => {
     mockUpstreams({ '/api/crypto/binance': () => jsonResponse({ error: 'x' }, 500) })
     const data = await cryptoService.getCryptoData()
     expect(data.map((d) => d.symbol)).toEqual(['BTC'])
+  })
+})
+
+describe('Binance.US data quality', () => {
+  it('keeps sub-dollar prices readable instead of rounding to 2 decimals', async () => {
+    mockUpstreams()
+    const doge = (await cryptoService.getCryptoData()).find((d) => d.symbol === 'DOGE')
+    expect(doge?.price).toBe('0.04429')
+  })
+
+  it('leaves out pairs with too few trades in 24 hours', async () => {
+    mockUpstreams()
+    const data = await cryptoService.getCryptoData()
+    expect(data.some((d) => d.symbol === 'LTC')).toBe(false)
+    expect(data.some((d) => d.symbol === 'ETH')).toBe(true)
   })
 })
