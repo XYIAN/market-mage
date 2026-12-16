@@ -82,7 +82,7 @@ export function CryptoAIOracle({
 
       {assets.length === 0 ? (
         <div className="text-center py-8">
-          <i className="pi pi-brain text-4xl text-gray-400 mb-4"></i>
+          <i className="pi pi-microchip-ai text-4xl text-gray-400 mb-4"></i>
           <p className="text-gray-500 mb-2">No crypto assets added</p>
           <p className="text-sm text-gray-400">
             Add some cryptocurrencies to get AI-powered insights
@@ -98,7 +98,7 @@ export function CryptoAIOracle({
           </p>
           <Button
             label="Get today's insight"
-            icon="pi pi-magic"
+            icon="pi pi-sparkles"
             onClick={fetchTodaysInsight}
             disabled={loading}
           />
