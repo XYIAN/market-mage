@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useForm, Controller } from 'react-hook-form'
+import { useForm, useWatch, Controller } from 'react-hook-form'
 import { Dialog } from 'primereact/dialog'
 import { Button } from 'primereact/button'
 import { InputText } from 'primereact/inputtext'
@@ -18,6 +18,7 @@ import {
   DashboardSectionType,
 } from '@/types/dashboard'
 import { CryptoAsset } from '@/types/crypto'
+import { createTimestampId } from '@/utils/id'
 import { WatchlistItem } from '@/types'
 
 interface DashboardEditDialogProps {
@@ -49,7 +50,6 @@ export function DashboardEditDialog({
   const {
     control,
     handleSubmit,
-    watch,
     setValue,
     reset,
     formState: { errors },
@@ -61,7 +61,8 @@ export function DashboardEditDialog({
     },
   })
 
-  const selectedSections = watch('selectedSections')
+  // useWatch instead of watch(): the React Compiler cannot memoise watch().
+  const selectedSections = useWatch({ control, name: 'selectedSections' })
 
   useEffect(() => {
     if (visible && initialConfig) {
@@ -69,9 +70,9 @@ export function DashboardEditDialog({
         dashboardName: initialConfig.name,
         selectedSections: initialConfig.sections,
         assets:
-          dashboardType === 'crypto'
-            ? (initialConfig as any).assets || []
-            : (initialConfig as any).stocks || [],
+          initialConfig.type === 'crypto'
+            ? initialConfig.assets || []
+            : initialConfig.stocks || [],
       })
     }
   }, [visible, initialConfig, dashboardType, reset])
@@ -89,7 +90,7 @@ export function DashboardEditDialog({
     if (enabled && existingIndex === -1) {
       const sectionInfo = DASHBOARD_SECTIONS.find((s) => s.type === sectionType)
       const newSection: DashboardSection = {
-        id: `${sectionType}-${Date.now()}`,
+        id: createTimestampId(sectionType),
         type: sectionType as DashboardSectionType,
         name: sectionInfo?.name || sectionType,
         description: sectionInfo?.description || '',
@@ -124,7 +125,7 @@ export function DashboardEditDialog({
       if (dashboardType === 'crypto') {
         const updatedConfig: DashboardConfig = {
           ...(initialConfig || {}),
-          id: initialConfig?.id || `dashboard-${Date.now()}`,
+          id: initialConfig?.id || createTimestampId('dashboard'),
           name: data.dashboardName,
           type: 'crypto',
           createdAt: initialConfig?.createdAt || now,
@@ -138,7 +139,7 @@ export function DashboardEditDialog({
       } else {
         const updatedConfig: DashboardConfig = {
           ...(initialConfig || {}),
-          id: initialConfig?.id || `dashboard-${Date.now()}`,
+          id: initialConfig?.id || createTimestampId('dashboard'),
           name: data.dashboardName,
           type: 'market',
           createdAt: initialConfig?.createdAt || now,

@@ -5,7 +5,7 @@ export interface CookieConsent {
   timestamp: string
 }
 
-const COOKIE_CONSENT_KEY = 'market-mage-cookie-consent'
+export const COOKIE_CONSENT_KEY = 'market-mage-cookie-consent'
 const COOKIE_PREFERENCES_KEY = 'market-mage-preferences'
 
 export const cookieUtils = {

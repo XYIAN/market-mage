@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useMemo, useState } from 'react'
 import { Card } from 'primereact/card'
 import { Chart } from 'primereact/chart'
 import { Dropdown } from 'primereact/dropdown'
@@ -12,37 +12,36 @@ interface CryptoInsightsProps {
 }
 
 export function CryptoInsights({ assets }: CryptoInsightsProps) {
-  const [selectedAsset, setSelectedAsset] = useState<CryptoAsset | null>(null)
+  const [chosenAsset, setSelectedAsset] = useState<CryptoAsset | null>(null)
   const [chartType, setChartType] = useState('line')
-  const [chartData, setChartData] = useState({})
-  const [loading, setLoading] = useState(false)
+  // Bumped by the refresh button to draw a new sample series.
+  const [sampleRun, setSampleRun] = useState(0)
 
-  useEffect(() => {
-    if (assets.length > 0 && !selectedAsset) {
-      setSelectedAsset(assets[0])
-    }
-  }, [assets, selectedAsset])
+  // Default to the first asset until the user picks one.
+  const selectedAsset =
+    chosenAsset && assets.some((asset) => asset.id === chosenAsset.id)
+      ? chosenAsset
+      : (assets[0] ?? null)
 
-  useEffect(() => {
-    if (selectedAsset) {
-      generateChartData()
-    }
-  }, [selectedAsset, chartType])
+  // Sample history (not real prices; the card says so): a deterministic
+  // pseudo-random series around the current price, so rendering stays pure.
+  const chartData = useMemo(() => {
+    if (!selectedAsset) return {}
 
-  const generateChartData = () => {
-    if (!selectedAsset) return
-
-    setLoading(true)
-
-    // Simulate historical data for the selected asset
     const labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun']
+    let seed =
+      [...`${selectedAsset.symbol}:${chartType}:${sampleRun}`].reduce(
+        (hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0,
+        7
+      ) || 1
+    const next = () => {
+      seed = (seed * 16807) % 2147483647
+      return seed / 2147483647
+    }
     const basePrice = selectedAsset.price
-    const data = labels.map(() => {
-      const variation = (Math.random() - 0.5) * 0.2 // ±10% variation
-      return basePrice * (1 + variation)
-    })
+    const data = labels.map(() => basePrice * (1 + (next() - 0.5) * 0.2)) // ±10%
 
-    const chartData = {
+    return {
       labels,
       datasets: [
         {
@@ -55,10 +54,7 @@ export function CryptoInsights({ assets }: CryptoInsightsProps) {
         },
       ],
     }
-
-    setChartData(chartData)
-    setLoading(false)
-  }
+  }, [selectedAsset, chartType, sampleRun])
 
   const chartOptions = {
     responsive: true,
@@ -136,8 +132,7 @@ export function CryptoInsights({ assets }: CryptoInsightsProps) {
           />
           <Button
             icon="pi pi-refresh"
-            onClick={generateChartData}
-            loading={loading}
+            onClick={() => setSampleRun((run) => run + 1)}
             className="p-button-sm"
             tooltip="Refresh Chart"
           />

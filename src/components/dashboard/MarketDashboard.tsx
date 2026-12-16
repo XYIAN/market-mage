@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Button } from 'primereact/button'
 import { SpeedDial } from 'primereact/speeddial'
 import { StockTable } from './StockTable'
@@ -14,40 +14,88 @@ import {
   MarketDashboardConfig,
 } from '@/types/dashboard'
 import { StockData, HistoricalNote } from '@/types'
-import { storageUtils } from '@/utils/storage'
+import { storageUtils, STORAGE_KEYS } from '@/utils/storage'
+import {
+  notifyLocalStorageChange,
+  parseStoredJSON,
+  useLocalStorageItem,
+  writeLocalStorageItem,
+} from '@/hooks/useLocalStorageItem'
 import { stockService } from '@/services/stockService'
 
 const STORAGE_KEY = 'market-dashboard-config'
 
 export function MarketDashboard() {
-  const [config, setConfig] = useState<DashboardConfig | null>(null)
+  const storedConfig = useLocalStorageItem(STORAGE_KEY)
+  const config = useMemo(
+    () => parseStoredJSON<DashboardConfig>(storedConfig),
+    [storedConfig]
+  )
   const [showStepper, setShowStepper] = useState(false)
   const [showEditDialog, setShowEditDialog] = useState(false)
   const [editMode, setEditMode] = useState(false)
   const [saving, setSaving] = useState(false)
   const [stockData, setStockData] = useState<StockData[]>([])
-  const [notes, setNotes] = useState<HistoricalNote[]>([])
+  const storedNotes = useLocalStorageItem(STORAGE_KEYS.HISTORICAL_NOTES)
+  const notes = useMemo(
+    () => parseStoredJSON<HistoricalNote[]>(storedNotes) ?? [],
+    [storedNotes]
+  )
   const [loading, setLoading] = useState(true)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
 
+  // The watchlist is seeded and fetched once, on mount. Loading starts as
+  // true, and state is only set after the fetch resolves.
   useEffect(() => {
-    loadDashboardConfig()
-    loadInitialData()
-  }, [])
+    async function fetchStockData(symbols: string[]) {
+      console.log('Fetching stock data for:', symbols)
 
-  const loadDashboardConfig = () => {
-    if (typeof window === 'undefined') return
-    try {
-      const savedConfig = localStorage.getItem(STORAGE_KEY)
-      if (savedConfig) {
-        setConfig(JSON.parse(savedConfig))
+      try {
+        const data = await stockService.getStockData(symbols)
+        console.log('Stock data received:', data)
+        setStockData(data)
+        setLastUpdated(new Date())
+      } catch (err) {
+        console.error('Error fetching stock data:', err)
+        // Set mock data if API fails
+        setStockData([
+          {
+            symbol: 'AAPL',
+            name: 'Apple Inc.',
+            price: 150.25 + Math.random() * 10,
+            change: (Math.random() - 0.5) * 5,
+            changePercent: (Math.random() - 0.5) * 3,
+            volume: Math.floor(Math.random() * 100000000),
+            marketCap: Math.floor(Math.random() * 1000000000),
+            lastUpdated: new Date().toISOString(),
+          },
+          {
+            symbol: 'GOOGL',
+            name: 'Alphabet Inc.',
+            price: 2800.5 + Math.random() * 50,
+            change: (Math.random() - 0.5) * 20,
+            changePercent: (Math.random() - 0.5) * 2,
+            volume: Math.floor(Math.random() * 50000000),
+            marketCap: Math.floor(Math.random() * 1000000000),
+            lastUpdated: new Date().toISOString(),
+          },
+          {
+            symbol: 'MSFT',
+            name: 'Microsoft Corporation',
+            price: 320.75 + Math.random() * 15,
+            change: (Math.random() - 0.5) * 8,
+            changePercent: (Math.random() - 0.5) * 2.5,
+            volume: Math.floor(Math.random() * 80000000),
+            marketCap: Math.floor(Math.random() * 1000000000),
+            lastUpdated: new Date().toISOString(),
+          },
+        ])
+        setLastUpdated(new Date())
+      } finally {
+        setLoading(false)
       }
-    } catch (error) {
-      console.error('Error loading dashboard config:', error)
     }
-  }
 
-  const loadInitialData = () => {
     const savedWatchlist = storageUtils.getWatchlist()
     console.log('Saved watchlist:', savedWatchlist)
 
@@ -64,72 +112,20 @@ export function MarketDashboard() {
     } else {
       fetchStockData(savedWatchlist.map((item) => item.symbol))
     }
-
-    setNotes(storageUtils.getHistoricalNotes())
-  }
-
-  const fetchStockData = async (symbols: string[]) => {
-    setLoading(true)
-    console.log('Fetching stock data for:', symbols)
-
-    try {
-      const data = await stockService.getStockData(symbols)
-      console.log('Stock data received:', data)
-      setStockData(data)
-      setLastUpdated(new Date())
-    } catch (err) {
-      console.error('Error fetching stock data:', err)
-      // Set mock data if API fails
-      setStockData([
-        {
-          symbol: 'AAPL',
-          name: 'Apple Inc.',
-          price: 150.25 + Math.random() * 10,
-          change: (Math.random() - 0.5) * 5,
-          changePercent: (Math.random() - 0.5) * 3,
-          volume: Math.floor(Math.random() * 100000000),
-          marketCap: Math.floor(Math.random() * 1000000000),
-          lastUpdated: new Date().toISOString(),
-        },
-        {
-          symbol: 'GOOGL',
-          name: 'Alphabet Inc.',
-          price: 2800.5 + Math.random() * 50,
-          change: (Math.random() - 0.5) * 20,
-          changePercent: (Math.random() - 0.5) * 2,
-          volume: Math.floor(Math.random() * 50000000),
-          marketCap: Math.floor(Math.random() * 1000000000),
-          lastUpdated: new Date().toISOString(),
-        },
-        {
-          symbol: 'MSFT',
-          name: 'Microsoft Corporation',
-          price: 320.75 + Math.random() * 15,
-          change: (Math.random() - 0.5) * 8,
-          changePercent: (Math.random() - 0.5) * 2.5,
-          volume: Math.floor(Math.random() * 80000000),
-          marketCap: Math.floor(Math.random() * 1000000000),
-          lastUpdated: new Date().toISOString(),
-        },
-      ])
-      setLastUpdated(new Date())
-    } finally {
-      setLoading(false)
-    }
-  }
+  }, [])
 
   const saveDashboardConfig = (newConfig: DashboardConfig) => {
     if (typeof window === 'undefined') return
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(newConfig))
-      setConfig(newConfig)
+      writeLocalStorageItem(STORAGE_KEY, JSON.stringify(newConfig))
     } catch (error) {
       console.error('Error saving dashboard config:', error)
     }
   }
 
+  // HistoricalNotes writes through storageUtils; re-read the stored notes.
   const handleNotesChange = () => {
-    setNotes(storageUtils.getHistoricalNotes())
+    notifyLocalStorageChange()
   }
 
   const handleInitialSetup = () => {

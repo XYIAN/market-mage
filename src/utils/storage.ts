@@ -5,7 +5,7 @@ import {
   HistoricalNote,
 } from '@/types'
 
-const STORAGE_KEYS = {
+export const STORAGE_KEYS = {
   AI_INSIGHT: 'market-mage-ai-insight',
   WATCHLIST: 'market-mage-watchlist',
   CRYPTO_WATCHLIST: 'market-mage-crypto-watchlist',

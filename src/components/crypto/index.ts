@@ -7,7 +7,6 @@ export { AssetTracker } from './AssetTracker'
 export { CryptoAIOracle } from './CryptoAIOracle'
 export { CryptoInsights } from './CryptoInsights'
 export { CustomizableCryptoDashboard } from './CustomizableCryptoDashboard'
-export { DashboardCustomizationDialog } from './DashboardCustomizationDialog'
 
 // Market overview sub-components
 export * from './market-overview'

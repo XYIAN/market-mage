@@ -13,78 +13,95 @@ export const useCoinbaseData = () => {
   const [error, setError] = useState<string | null>(null)
   const { show } = useWizardToast()
 
-  const fetchData = useCallback(async () => {
-    setLoading(true)
-    setError(null)
+  // State is set only in promise callbacks, never synchronously.
+  const fetchData = useCallback(
+    () =>
+      cryptoService
+        .getCryptoData()
+        .then(
+          (data) => {
+            setError(null)
+            setCryptoData(data)
 
-    try {
-      const data = await cryptoService.getCryptoData()
-      setCryptoData(data)
+            // Calculate market stats
+            if (data.length > 0) {
+              const totalMarketCap = data.reduce(
+                (sum, crypto) => sum + crypto.marketCap,
+                0
+              )
+              const totalVolume = data.reduce(
+                (sum, crypto) =>
+                  sum + parseFloat(crypto.volume.replace(/,/g, '')),
+                0
+              )
+              const averagePrice =
+                data.reduce(
+                  (sum, crypto) => sum + parseFloat(crypto.price),
+                  0
+                ) / data.length
 
-      // Calculate market stats
-      if (data.length > 0) {
-        const totalMarketCap = data.reduce(
-          (sum, crypto) => sum + crypto.marketCap,
-          0
-        )
-        const totalVolume = data.reduce(
-          (sum, crypto) => sum + parseFloat(crypto.volume.replace(/,/g, '')),
-          0
-        )
-        const averagePrice =
-          data.reduce((sum, crypto) => sum + parseFloat(crypto.price), 0) /
-          data.length
+              // Find top and worst performers
+              const sortedByChange = [...data].sort((a, b) => {
+                const changeA = parseFloat(a.change.replace(/[+%]/g, ''))
+                const changeB = parseFloat(b.change.replace(/[+%]/g, ''))
+                return changeB - changeA
+              })
 
-        // Find top and worst performers
-        const sortedByChange = [...data].sort((a, b) => {
-          const changeA = parseFloat(a.change.replace(/[+%]/g, ''))
-          const changeB = parseFloat(b.change.replace(/[+%]/g, ''))
-          return changeB - changeA
-        })
+              const topPerformer = sortedByChange[0]
+              const worstPerformer = sortedByChange[sortedByChange.length - 1]
 
-        const topPerformer = sortedByChange[0]
-        const worstPerformer = sortedByChange[sortedByChange.length - 1]
+              setMarketStats({
+                totalMarketCap,
+                totalVolume,
+                averagePrice,
+                topPerformer: {
+                  symbol: topPerformer.symbol,
+                  name: topPerformer.name,
+                  price: topPerformer.price,
+                  change: topPerformer.change,
+                },
+                worstPerformer: {
+                  symbol: worstPerformer.symbol,
+                  name: worstPerformer.name,
+                  price: worstPerformer.price,
+                  change: worstPerformer.change,
+                },
+              })
+            }
 
-        setMarketStats({
-          totalMarketCap,
-          totalVolume,
-          averagePrice,
-          topPerformer: {
-            symbol: topPerformer.symbol,
-            name: topPerformer.name,
-            price: topPerformer.price,
-            change: topPerformer.change,
+            show(createWizardToast({ action: 'crypto', success: true }))
           },
-          worstPerformer: {
-            symbol: worstPerformer.symbol,
-            name: worstPerformer.name,
-            price: worstPerformer.price,
-            change: worstPerformer.change,
-          },
-        })
-      }
+          (err: unknown) => {
+            console.error('Error fetching crypto data:', err)
+            setError(
+              err instanceof Error ? err.message : 'Failed to fetch crypto data'
+            )
+            show(createWizardToast({ action: 'crypto', success: false }))
+          }
+        )
+        .finally(() => setLoading(false)),
+    [show]
+  )
 
-      show(createWizardToast({ action: 'crypto', success: true }))
-    } catch (err) {
-      console.error('Error fetching crypto data:', err)
-      setError(
-        err instanceof Error ? err.message : 'Failed to fetch crypto data'
-      )
-      show(createWizardToast({ action: 'crypto', success: false }))
-    } finally {
-      setLoading(false)
-    }
-  }, [show])
-
+  // State is only set after the first await, so the initial fetch does not
+  // render twice synchronously. Loading starts as true.
   useEffect(() => {
     fetchData()
   }, [fetchData])
 
+  const refresh = useCallback(() => {
+    setLoading(true)
+    return fetchData()
+  }, [fetchData])
+
   // Refresh data every 10 minutes (matches crypto service cache)
   useEffect(() => {
-    const interval = setInterval(() => {
-      fetchData()
-    }, 10 * 60 * 1000) // 10 minutes
+    const interval = setInterval(
+      () => {
+        fetchData()
+      },
+      10 * 60 * 1000
+    ) // 10 minutes
 
     return () => clearInterval(interval)
   }, [fetchData])
@@ -94,6 +111,6 @@ export const useCoinbaseData = () => {
     marketStats,
     loading,
     error,
-    refresh: fetchData,
+    refresh,
   }
 }
