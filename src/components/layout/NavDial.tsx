@@ -41,7 +41,7 @@ export default function NavDial() {
 
   return (
     <SpeedDial
-      className="fixed left-0 bottom-0 m-3 p-1 m-1rem"
+      className="fixed left-0 bottom-0 m-3 p-1"
       model={items}
       direction="up"
       showIcon={

@@ -107,7 +107,7 @@ export const Sidebar = () => {
           </div>
         }
       >
-        <div className="relative h-full w-64 bg-surface-900 shadow-lg flex flex-col sidebar-neon-glow">
+        <div className="relative h-full w-64 surface-900 shadow-lg flex flex-col sidebar-neon-glow">
           <div className="p-4 flex flex-col h-full">
             <PanelMenu
               ref={menu}

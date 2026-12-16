@@ -81,16 +81,18 @@ export const HistoricalNotes = ({
     setFormData({ symbol: '', note: '', type: 'note' })
   }
 
-  const getTypeSeverity = (type: string) => {
+  // Full class names, so Tailwind and PrimeFlex can see them (a class built
+  // as `bg-${severity}-100` never exists: there is no bg-success-100).
+  const getTypeClasses = (type: string) => {
     switch (type) {
       case 'buy':
-        return 'success'
+        return 'bg-green-100 text-green-800'
       case 'sell':
-        return 'danger'
+        return 'bg-red-100 text-red-800'
       case 'hold':
-        return 'warning'
+        return 'bg-yellow-100 text-yellow-800'
       default:
-        return 'info'
+        return 'bg-blue-100 text-blue-800'
     }
   }
 
@@ -114,9 +116,9 @@ export const HistoricalNotes = ({
           <div className="flex items-center gap-2">
             <h4 className="text-lg font-semibold">{note.symbol}</h4>
             <span
-              className={`px-2 py-1 text-xs rounded-full bg-${getTypeSeverity(
+              className={`px-2 py-1 text-xs rounded-full ${getTypeClasses(
                 note.type
-              )}-100 text-${getTypeSeverity(note.type)}-800`}
+              )}`}
             >
               {getTypeLabel(note.type)}
             </span>

@@ -14,7 +14,7 @@ export const AIInsightPreview = () => {
   return (
     <div className="flex justify-center mb-8">
       <Card className="w-full max-w-2xl">
-        <div className="p-1rem">
+        <div className="p-3">
           <div className="flex items-center gap-2 mb-4">
             <i className="pi pi-lightbulb text-primary text-xl"></i>
             <h3 className="text-xl font-semibold">Today&apos;s AI Insight</h3>

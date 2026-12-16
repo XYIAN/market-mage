@@ -8,7 +8,7 @@ export const CallToAction = () => {
   return (
     <div className="flex justify-center mb-8">
       <Card className="w-full max-w-2xl">
-        <div className="p-1rem text-center">
+        <div className="p-3 text-center">
           <div className="flex items-center justify-center gap-2 mb-4">
             <span className="text-2xl">🧙</span>
             <h3 className="text-xl font-semibold">

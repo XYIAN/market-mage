@@ -83,10 +83,10 @@ export const NewsCarousel = ({
             )}
           </div>
           <div className="flex-grow-1 flex flex-column">
-            <h3 className="text-lg font-semibold mb-3 line-height-1-4">
+            <h3 className="text-lg font-semibold mb-3 leading-snug">
               {item.title}
             </h3>
-            <p className="text-sm text-blue-200 flex-grow-1 line-height-1-6">
+            <p className="text-sm text-blue-200 flex-grow-1 leading-relaxed">
               {item.description}
             </p>
           </div>
