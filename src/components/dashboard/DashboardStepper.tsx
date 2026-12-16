@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { useForm, Controller } from 'react-hook-form'
+import { useForm, useWatch, Controller } from 'react-hook-form'
 import { Dialog } from 'primereact/dialog'
 import { Steps } from 'primereact/steps'
 import { Button } from 'primereact/button'
@@ -18,6 +18,7 @@ import {
   DashboardSectionType,
 } from '@/types/dashboard'
 import { CryptoAsset } from '@/types/crypto'
+import { createTimestampId } from '@/utils/id'
 import { WatchlistItem } from '@/types'
 
 interface DashboardStepperProps {
@@ -36,7 +37,7 @@ interface FormData {
 
 const STEPS = [
   { label: 'Dashboard Name', icon: 'pi pi-pencil' },
-  { label: 'Quick Start', icon: 'pi pi-rocket' },
+  { label: 'Quick Start', icon: 'pi pi-bolt' },
   { label: 'Features', icon: 'pi pi-cog' },
   { label: 'Assets', icon: 'pi pi-wallet' },
   { label: 'Review', icon: 'pi pi-check' },
@@ -54,7 +55,6 @@ export function DashboardStepper({
   const {
     control,
     handleSubmit,
-    watch,
     setValue,
     formState: { errors },
   } = useForm<FormData>({
@@ -65,8 +65,9 @@ export function DashboardStepper({
     },
   })
 
-  const selectedSections = watch('selectedSections')
-  const selectedPreset = watch('selectedPreset')
+  const selectedSections = useWatch({ control, name: 'selectedSections' })
+  const selectedPreset = useWatch({ control, name: 'selectedPreset' })
+  const dashboardName = useWatch({ control, name: 'dashboardName' })
 
   const availableSections = DASHBOARD_SECTIONS.filter((section) =>
     section.availableFor.includes(dashboardType)
@@ -116,7 +117,7 @@ export function DashboardStepper({
       let config: DashboardConfig
       if (dashboardType === 'crypto') {
         config = {
-          id: `dashboard-${Date.now()}`,
+          id: createTimestampId('dashboard'),
           name: data.dashboardName,
           type: 'crypto',
           createdAt: now,
@@ -127,7 +128,7 @@ export function DashboardStepper({
         }
       } else {
         config = {
-          id: `dashboard-${Date.now()}`,
+          id: createTimestampId('dashboard'),
           name: data.dashboardName,
           type: 'market',
           createdAt: now,
@@ -351,7 +352,7 @@ export function DashboardStepper({
                   <label className="block text-sm font-medium text-gray-600">
                     Name
                   </label>
-                  <p className="font-medium">{watch('dashboardName')}</p>
+                  <p className="font-medium">{dashboardName}</p>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-600">
@@ -439,7 +440,7 @@ export function DashboardStepper({
               iconPos="right"
               onClick={handleNext}
               disabled={
-                (activeStep === 0 && !watch('dashboardName')) ||
+                (activeStep === 0 && !dashboardName) ||
                 (activeStep === 2 && selectedSections.length === 0)
               }
             />

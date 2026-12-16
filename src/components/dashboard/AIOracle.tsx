@@ -60,7 +60,7 @@ export const AIOracle = () => {
       <Card className="mb-4">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
-            <i className="pi pi-magic text-xl dark-blue-glow"></i>
+            <i className="pi pi-sparkles text-xl dark-blue-glow"></i>
             <h3 className="text-xl font-semibold">AI Oracle</h3>
           </div>
           {canGenerateInsight() && (
@@ -96,7 +96,7 @@ export const AIOracle = () => {
             <p className="text-500 mb-3">No AI insight available</p>
             <Button
               label="Generate First Insight"
-              icon="pi pi-magic"
+              icon="pi pi-sparkles"
               onClick={handleGenerateInsight}
               loading={loading}
             />

@@ -29,17 +29,14 @@ export const MarketStats = ({
 }: MarketStatsProps) => {
   return (
     <>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+        {/* Sum of price x 24h volume across the listed pairs: the value traded
+            in 24 hours, not market capitalisation. (The raw volume sum mixes
+            units of different coins, so it is not shown as a dollar amount.) */}
         <div className="flex flex-col items-center justify-center p-3 border-round surface-border border-1 bg-black/40 rounded-lg">
-          <div className="text-xs text-gray-300 mb-1">Total Market Cap</div>
+          <div className="text-xs text-gray-300 mb-1">24h Traded Value</div>
           <div className="text-xl font-bold text-blue-100">
             {cryptoService.formatCurrency(marketStats.totalMarketCap)}
-          </div>
-        </div>
-        <div className="flex flex-col items-center justify-center p-3 border-round surface-border border-1 bg-black/40 rounded-lg">
-          <div className="text-xs text-gray-300 mb-1">24h Volume</div>
-          <div className="text-xl font-bold text-blue-100">
-            {cryptoService.formatCurrency(marketStats.totalVolume)}
           </div>
         </div>
         <div className="flex flex-col items-center justify-center p-3 border-round surface-border border-1 bg-black/40 rounded-lg">

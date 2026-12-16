@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { NewsCarousel, PopularInsights, MarketSentiment } from '@/components'
 import { NewsItem } from '@/types'
 import { newsService } from '@/services/newsService'
@@ -39,51 +39,53 @@ export default function MarketNewsPage() {
   const [sentimentLoading, setSentimentLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const fetchNews = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const data = await newsService.getStockNews()
-      setNews(data)
-    } catch (err) {
-      const errorMessage =
-        err instanceof Error ? err.message : 'Failed to fetch market news'
-      setError(errorMessage)
-      console.error('Error fetching market news:', err)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  const fetchInsights = useCallback(async () => {
-    setInsightsLoading(true)
-    try {
-      const data = await newsService.getPopularInsights()
-      setInsights(data)
-    } catch (err) {
-      console.error('Error fetching insights:', err)
-    } finally {
-      setInsightsLoading(false)
-    }
-  }, [])
-
-  const fetchSentiment = useCallback(async () => {
-    setSentimentLoading(true)
-    try {
-      const data = await newsService.getMarketSentiment()
-      setSentiment(data)
-    } catch (err) {
-      console.error('Error fetching sentiment:', err)
-    } finally {
-      setSentimentLoading(false)
-    }
-  }, [])
-
+  // Loaded once; state is set only in promise callbacks.
   useEffect(() => {
-    fetchNews()
-    fetchInsights()
-    fetchSentiment()
-  }, [fetchNews, fetchInsights, fetchSentiment])
+    let active = true
+    const settle = (setDone: (value: boolean) => void) => () => {
+      if (active) setDone(false)
+    }
+
+    newsService
+      .getStockNews()
+      .then(
+        (data) => {
+          if (active) setNews(data)
+        },
+        (err: unknown) => {
+          if (!active) return
+          setError(
+            err instanceof Error ? err.message : 'Failed to fetch market news'
+          )
+          console.error('Error fetching market news:', err)
+        }
+      )
+      .finally(settle(setLoading))
+
+    newsService
+      .getPopularInsights()
+      .then(
+        (data) => {
+          if (active) setInsights(data)
+        },
+        (err: unknown) => console.error('Error fetching insights:', err)
+      )
+      .finally(settle(setInsightsLoading))
+
+    newsService
+      .getMarketSentiment()
+      .then(
+        (data) => {
+          if (active) setSentiment(data)
+        },
+        (err: unknown) => console.error('Error fetching sentiment:', err)
+      )
+      .finally(settle(setSentimentLoading))
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   if (error) {
     return (

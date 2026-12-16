@@ -1,48 +1,49 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useMemo, useState } from 'react'
 import { Card } from 'primereact/card'
 import { Chart } from 'primereact/chart'
 import { Dropdown } from 'primereact/dropdown'
 import { Button } from 'primereact/button'
 import { CryptoAsset } from '@/types/crypto'
+import { SampleDataNotice } from '@/components/common'
+import { formatPrice } from '@/utils/price'
 
 interface CryptoInsightsProps {
   assets: CryptoAsset[]
 }
 
 export function CryptoInsights({ assets }: CryptoInsightsProps) {
-  const [selectedAsset, setSelectedAsset] = useState<CryptoAsset | null>(null)
+  const [chosenAsset, setSelectedAsset] = useState<CryptoAsset | null>(null)
   const [chartType, setChartType] = useState('line')
-  const [chartData, setChartData] = useState({})
-  const [loading, setLoading] = useState(false)
+  // Bumped by the refresh button to draw a new sample series.
+  const [sampleRun, setSampleRun] = useState(0)
 
-  useEffect(() => {
-    if (assets.length > 0 && !selectedAsset) {
-      setSelectedAsset(assets[0])
-    }
-  }, [assets, selectedAsset])
+  // Default to the first asset until the user picks one.
+  const selectedAsset =
+    chosenAsset && assets.some((asset) => asset.id === chosenAsset.id)
+      ? chosenAsset
+      : (assets[0] ?? null)
 
-  useEffect(() => {
-    if (selectedAsset) {
-      generateChartData()
-    }
-  }, [selectedAsset, chartType])
+  // Sample history (not real prices; the card says so): a deterministic
+  // pseudo-random series around the current price, so rendering stays pure.
+  const chartData = useMemo(() => {
+    if (!selectedAsset) return {}
 
-  const generateChartData = () => {
-    if (!selectedAsset) return
-
-    setLoading(true)
-
-    // Simulate historical data for the selected asset
     const labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun']
+    let seed =
+      [...`${selectedAsset.symbol}:${chartType}:${sampleRun}`].reduce(
+        (hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0,
+        7
+      ) || 1
+    const next = () => {
+      seed = (seed * 16807) % 2147483647
+      return seed / 2147483647
+    }
     const basePrice = selectedAsset.price
-    const data = labels.map(() => {
-      const variation = (Math.random() - 0.5) * 0.2 // ±10% variation
-      return basePrice * (1 + variation)
-    })
+    const data = labels.map(() => basePrice * (1 + (next() - 0.5) * 0.2)) // ±10%
 
-    const chartData = {
+    return {
       labels,
       datasets: [
         {
@@ -55,10 +56,7 @@ export function CryptoInsights({ assets }: CryptoInsightsProps) {
         },
       ],
     }
-
-    setChartData(chartData)
-    setLoading(false)
-  }
+  }, [selectedAsset, chartType, sampleRun])
 
   const chartOptions = {
     responsive: true,
@@ -117,7 +115,10 @@ export function CryptoInsights({ assets }: CryptoInsightsProps) {
   return (
     <Card title="Crypto Insights" className="h-full">
       <div className="flex justify-between items-center mb-4">
-        <h3 className="text-lg font-semibold">Market Analysis & Charts</h3>
+        <div className="flex items-center gap-2">
+          <h3 className="text-lg font-semibold">Market Analysis & Charts</h3>
+          <SampleDataNotice what="chart and price-range values" />
+        </div>
         <div className="flex items-center space-x-2">
           <Dropdown
             value={selectedAsset}
@@ -136,8 +137,7 @@ export function CryptoInsights({ assets }: CryptoInsightsProps) {
           />
           <Button
             icon="pi pi-refresh"
-            onClick={generateChartData}
-            loading={loading}
+            onClick={() => setSampleRun((run) => run + 1)}
             className="p-button-sm"
             tooltip="Refresh Chart"
           />
@@ -153,7 +153,7 @@ export function CryptoInsights({ assets }: CryptoInsightsProps) {
                   {selectedAsset.name} ({selectedAsset.symbol})
                 </h4>
                 <p className="text-sm text-gray-400">
-                  Current Price: ${selectedAsset.price.toLocaleString()}
+                  Current Price: ${formatPrice(selectedAsset.price)}
                 </p>
               </div>
               <div className="text-right">
@@ -183,7 +183,7 @@ export function CryptoInsights({ assets }: CryptoInsightsProps) {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="bg-gray-800 rounded-lg p-4 text-center">
-              <p className="text-sm text-gray-400">Market Cap</p>
+              <p className="text-sm text-gray-400">24h Traded Value</p>
               <p className="text-lg font-semibold">
                 ${(selectedAsset.marketCap / 1e9).toFixed(2)}B
               </p>
@@ -197,8 +197,8 @@ export function CryptoInsights({ assets }: CryptoInsightsProps) {
             <div className="bg-gray-800 rounded-lg p-4 text-center">
               <p className="text-sm text-gray-400">Price Range</p>
               <p className="text-lg font-semibold">
-                ${(selectedAsset.price * 0.9).toFixed(2)} - $
-                {(selectedAsset.price * 1.1).toFixed(2)}
+                ${formatPrice(selectedAsset.price * 0.9)} - $
+                {formatPrice(selectedAsset.price * 1.1)}
               </p>
             </div>
           </div>

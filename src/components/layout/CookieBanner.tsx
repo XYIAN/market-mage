@@ -1,26 +1,29 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Card } from 'primereact/card'
 import { Button } from 'primereact/button'
 import { Checkbox } from 'primereact/checkbox'
-import { cookieUtils, CookieConsent } from '@/utils/cookies'
+import { cookieUtils, CookieConsent, COOKIE_CONSENT_KEY } from '@/utils/cookies'
+import {
+  notifyLocalStorageChange,
+  useLocalStorageItem,
+} from '@/hooks/useLocalStorageItem'
 
 export const CookieBanner = () => {
-  const [visible, setVisible] = useState(false)
+  // Shown only once localStorage is known to hold no consent. On the server
+  // and during hydration the value is `undefined` (unknown), so the banner is
+  // not in the server HTML: a returning visitor never sees it flash, and
+  // nobody can click a button that is not hydrated yet. Read during render
+  // (useSyncExternalStore), not copied into state from an effect.
+  const storedConsent = useLocalStorageItem(COOKIE_CONSENT_KEY)
+  const visible = storedConsent === null
   const [consent, setConsent] = useState<CookieConsent>({
     analytics: true,
     preferences: true,
     marketing: false,
     timestamp: new Date().toISOString(),
   })
-
-  useEffect(() => {
-    // Only show banner if user hasn't given consent
-    if (!cookieUtils.hasConsent()) {
-      setVisible(true)
-    }
-  }, [])
 
   const handleAcceptAll = () => {
     const fullConsent: CookieConsent = {
@@ -30,12 +33,12 @@ export const CookieBanner = () => {
       timestamp: new Date().toISOString(),
     }
     cookieUtils.setCookieConsent(fullConsent)
-    setVisible(false)
+    notifyLocalStorageChange()
   }
 
   const handleAcceptSelected = () => {
     cookieUtils.setCookieConsent(consent)
-    setVisible(false)
+    notifyLocalStorageChange()
   }
 
   const handleDecline = () => {
@@ -46,7 +49,7 @@ export const CookieBanner = () => {
       timestamp: new Date().toISOString(),
     }
     cookieUtils.setCookieConsent(minimalConsent)
-    setVisible(false)
+    notifyLocalStorageChange()
   }
 
   if (!visible) return null

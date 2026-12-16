@@ -4,6 +4,7 @@ import { Tag } from 'primereact/tag'
 import { Button } from 'primereact/button'
 import { Skeleton } from 'primereact/skeleton'
 import { NewsItem } from '@/types'
+import { SampleDataNotice } from '@/components/common'
 
 interface NewsCarouselProps {
   news: NewsItem[]
@@ -157,6 +158,9 @@ export const NewsCarousel = ({
     <div className="w-full">
       <div className="text-center mb-4">
         <h2 className="text-xl font-semibold">{title}</h2>
+        {!loading && news.some((item) => item.isSample) && (
+          <SampleDataNotice what="headlines" />
+        )}
       </div>
       <Carousel
         value={loading ? skeletonData : news}

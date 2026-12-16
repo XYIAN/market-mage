@@ -69,7 +69,7 @@ describe('mapPolygonPrev', () => {
       change: 60,
       changePercent: 25,
       volume: 1000,
-      marketCap: 300_000,
+      marketCap: 0,
     })
   })
 

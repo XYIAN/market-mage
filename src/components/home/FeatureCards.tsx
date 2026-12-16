@@ -4,6 +4,7 @@ import { Card } from 'primereact/card'
 import { Button } from 'primereact/button'
 import { FEATURE_CARDS } from '@/data/cards'
 import { useRouter } from 'next/navigation'
+import Image from 'next/image'
 import '@/styles/home/feature-cards.css'
 
 export const FeatureCards = () => {
@@ -66,12 +67,12 @@ export const FeatureCards = () => {
                 }}
               >
                 {card.image ? (
-                  <img
+                  <Image
                     src={card.image}
                     alt={card.title}
+                    width={60}
+                    height={60}
                     style={{
-                      width: '60px',
-                      height: '60px',
                       objectFit: 'cover',
                       borderRadius: '12px',
                     }}

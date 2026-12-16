@@ -8,6 +8,7 @@ import { InputText } from 'primereact/inputtext'
 import { StockData } from '@/types'
 import { storageUtils } from '@/utils/storage'
 import { dateUtils } from '@/utils/date'
+import { SampleDataNotice } from '@/components/common'
 
 interface StockTableProps {
   stocks: StockData[]
@@ -110,6 +111,9 @@ export const StockTable = ({
     <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
       <div className="flex items-center gap-2">
         <h2 className="text-xl font-bold">Stock Watchlist</h2>
+        {stocks.some((stock) => stock.isSample) && (
+          <SampleDataNotice what="prices" />
+        )}
         {lastUpdated && (
           <span className="text-sm">
             Last updated: {dateUtils.formatRelativeTime(lastUpdated)}

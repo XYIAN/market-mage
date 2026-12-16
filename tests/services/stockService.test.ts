@@ -73,7 +73,21 @@ describe('stockService.getStockData', () => {
     for (const item of data) {
       expect(typeof item.price).toBe('number')
       expect(Number.isNaN(Date.parse(item.lastUpdated))).toBe(false)
+      expect(item.isSample).toBe(true)
     }
+  })
+
+  it('shows labelled sample rows instead of an empty table when no provider is configured', async () => {
+    mockFetch(() => jsonResponse({ configured: false, quotes: [] }))
+    const data = await stockService.getStockData(['AAPL', 'MSFT'])
+    expect(data.map((d) => d.symbol)).toEqual(['AAPL', 'MSFT'])
+    expect(data.every((d) => d.isSample)).toBe(true)
+  })
+
+  it('does not mark live quotes as sample', async () => {
+    mockFetch(() => jsonResponse({ configured: true, quotes: [quote] }))
+    const [row] = await stockService.getStockData(['AAPL'])
+    expect(row.isSample).toBeUndefined()
   })
 })
 
@@ -83,6 +97,7 @@ describe('apiUtils', () => {
     const data = await apiUtils.fetchStockData(['AAPL'])
     expect(data).toHaveLength(1)
     expect(data[0].symbol).toBe('AAPL')
+    expect(data[0].isSample).toBe(true)
   })
 
   it('fetchNews returns server articles and falls back to sample headlines', async () => {
@@ -102,6 +117,7 @@ describe('apiUtils', () => {
     const fallback = await apiUtils.fetchNews()
     expect(fallback.length).toBeGreaterThanOrEqual(8)
     expect(fallback[0].id).toBe('mock-1')
+    expect(fallback.every((item) => item.isSample)).toBe(true)
   })
 
   it('generateAIInsight returns the validated insight with the server time', async () => {

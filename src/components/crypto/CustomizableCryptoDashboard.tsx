@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { Button } from 'primereact/button'
 import { SpeedDial } from 'primereact/speeddial'
 import { AssetTracker } from './AssetTracker'
@@ -15,37 +15,29 @@ import {
   CryptoDashboardConfig,
 } from '@/types/dashboard'
 import { CryptoAsset } from '@/types/crypto'
+import {
+  parseStoredJSON,
+  useLocalStorageItem,
+  writeLocalStorageItem,
+} from '@/hooks/useLocalStorageItem'
 
 const STORAGE_KEY = 'crypto-dashboard-config'
 
 export function CustomizableCryptoDashboard() {
-  const [config, setConfig] = useState<DashboardConfig | null>(null)
+  const storedConfig = useLocalStorageItem(STORAGE_KEY)
+  const config = useMemo(
+    () => parseStoredJSON<DashboardConfig>(storedConfig),
+    [storedConfig]
+  )
   const [showStepper, setShowStepper] = useState(false)
   const [showEditDialog, setShowEditDialog] = useState(false)
   const [editMode, setEditMode] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    loadDashboardConfig()
-  }, [])
-
-  const loadDashboardConfig = () => {
-    if (typeof window === 'undefined') return
-    try {
-      const savedConfig = localStorage.getItem(STORAGE_KEY)
-      if (savedConfig) {
-        setConfig(JSON.parse(savedConfig))
-      }
-    } catch (error) {
-      console.error('Error loading dashboard config:', error)
-    }
-  }
-
   const saveDashboardConfig = (newConfig: DashboardConfig) => {
     if (typeof window === 'undefined') return
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(newConfig))
-      setConfig(newConfig)
+      writeLocalStorageItem(STORAGE_KEY, JSON.stringify(newConfig))
     } catch (error) {
       console.error('Error saving dashboard config:', error)
     }

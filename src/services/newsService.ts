@@ -1,5 +1,13 @@
 import { cacheManager, CACHE_KEYS, withCache } from '@/utils/cache'
 import { NewsItem } from '@/types'
+import { apiUtils } from '@/utils/api'
+
+class NoLiveNewsError extends Error {
+  constructor() {
+    super('No live headlines')
+    this.name = 'NoLiveNewsError'
+  }
+}
 
 interface PopularInsight {
   id: string
@@ -33,9 +41,7 @@ class NewsService {
     return withCache(
       `${CACHE_KEYS.NEWS_DATA}_crypto`,
       async () => {
-        // Simulate API call with delay
-        await new Promise((resolve) => setTimeout(resolve, 1000))
-
+        // Hard-coded sample content; the UI labels it as sample data.
         return [
           {
             id: '1',
@@ -46,6 +52,7 @@ class NewsService {
             source: 'CryptoNews',
             publishedAt: '2024-01-15T10:30:00Z',
             url: '#',
+            isSample: true,
             sentiment: 'positive',
           },
           {
@@ -56,6 +63,7 @@ class NewsService {
             source: 'BlockchainDaily',
             publishedAt: '2024-01-15T09:15:00Z',
             url: '#',
+            isSample: true,
             sentiment: 'positive',
           },
           {
@@ -66,6 +74,7 @@ class NewsService {
             source: 'CryptoInsider',
             publishedAt: '2024-01-15T08:45:00Z',
             url: '#',
+            isSample: true,
             sentiment: 'neutral',
           },
           {
@@ -76,6 +85,7 @@ class NewsService {
             source: 'DeFiNews',
             publishedAt: '2024-01-15T07:30:00Z',
             url: '#',
+            isSample: true,
             sentiment: 'positive',
           },
           {
@@ -86,6 +96,7 @@ class NewsService {
             source: 'NFTWeekly',
             publishedAt: '2024-01-15T06:20:00Z',
             url: '#',
+            isSample: true,
             sentiment: 'positive',
           },
           {
@@ -96,6 +107,7 @@ class NewsService {
             source: 'FinTechNews',
             publishedAt: '2024-01-15T05:10:00Z',
             url: '#',
+            isSample: true,
             sentiment: 'neutral',
           },
         ]
@@ -104,79 +116,38 @@ class NewsService {
     )
   }
 
+  /**
+   * Stock-market headlines from the app's own `/api/news` route (NewsAPI,
+   * called server-side). The browser used to call Yahoo Finance directly,
+   * which CORS blocks on every load. Falls back to sample headlines, uncached,
+   * when the route fails or has nothing.
+   */
   async getStockNews(): Promise<NewsItem[]> {
-    return withCache(
-      `${CACHE_KEYS.NEWS_DATA}_stock_yahoo`,
-      async () => {
-        // Yahoo Finance unofficial API (public endpoint)
-        try {
-          type YahooNewsItem = {
-            id: string
-            title: string
-            summary?: string
-            pubDate?: number
-            link: string
-          }
-          const response = await fetch(
-            'https://query1.finance.yahoo.com/v2/finance/news?category=general&region=US&lang=en-US'
-          )
-          if (!response.ok) {
-            throw new Error('Failed to fetch Yahoo Finance news')
-          }
-          const data = await response.json()
-          // Yahoo's news format is a bit nested
-          const items = (data?.data?.main?.stream || []).map(
-            (item: YahooNewsItem, idx: number) => ({
-              id: item.id || `yahoo-${idx}`,
-              title: item.title,
-              description: item.summary || 'No description available',
-              source: 'Yahoo Finance',
-              publishedAt: item.pubDate
-                ? new Date(item.pubDate * 1000).toISOString()
-                : new Date().toISOString(),
-              url: item.link,
-              sentiment: 'neutral',
-            })
-          )
-          return items
-        } catch (error) {
-          console.error('Error fetching Yahoo Finance news:', error)
-          // Fallback to previous mock data
-          return [
-            {
-              id: 'mock-1',
-              title: 'Market Update: Tech Stocks Rally on Strong Earnings',
-              description:
-                'Major technology companies report better-than-expected quarterly results, driving market optimism.',
-              url: '#',
-              publishedAt: new Date().toISOString(),
-              source: 'Market News',
-              sentiment: 'neutral',
-            },
-            {
-              id: 'mock-2',
-              title: 'Federal Reserve Signals Potential Rate Changes',
-              description:
-                'Central bank officials hint at possible adjustments to monetary policy in upcoming meetings.',
-              url: '#',
-              publishedAt: new Date().toISOString(),
-              source: 'Financial Times',
-              sentiment: 'neutral',
-            },
-          ]
-        }
-      },
-      this.NEWS_CACHE_TTL
-    )
+    try {
+      // Only live headlines are cached. A sample fallback must not be, or it
+      // would hide real news for the whole TTL after one failed request.
+      return await withCache(
+        `${CACHE_KEYS.NEWS_DATA}_stock`,
+        async () => {
+          const articles = await apiUtils.fetchLiveNews()
+          if (articles.length === 0) throw new NoLiveNewsError()
+          return articles
+        },
+        this.NEWS_CACHE_TTL
+      )
+    } catch (error) {
+      if (!(error instanceof NoLiveNewsError)) {
+        console.error('Error fetching news:', error)
+      }
+      return apiUtils.getSampleNews()
+    }
   }
 
   async getPopularInsights(): Promise<PopularInsight[]> {
     return withCache(
       `${CACHE_KEYS.POPULAR_INSIGHTS}`,
       async () => {
-        // Simulate API call with delay
-        await new Promise((resolve) => setTimeout(resolve, 800))
-
+        // Hard-coded sample content; the UI labels it as sample data.
         return [
           {
             id: '1',
@@ -254,9 +225,7 @@ class NewsService {
     return withCache(
       `${CACHE_KEYS.MARKET_SENTIMENT}`,
       async () => {
-        // Simulate API call with delay
-        await new Promise((resolve) => setTimeout(resolve, 600))
-
+        // Hard-coded sample content; the UI labels it as sample data.
         return {
           overall: 'bullish',
           score: 72,

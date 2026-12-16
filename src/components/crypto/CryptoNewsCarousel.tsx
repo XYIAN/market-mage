@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { NewsCarousel } from '@/components'
 import { NewsItem } from '@/types'
 import { newsService } from '@/services/newsService'
@@ -10,26 +10,30 @@ export const CryptoNewsCarousel = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const fetchNews = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-
-    try {
-      const data = await newsService.getCryptoNews()
-      setNews(data)
-    } catch (err) {
-      const errorMessage =
-        err instanceof Error ? err.message : 'Failed to fetch crypto news'
-      setError(errorMessage)
-      console.error('Error fetching crypto news:', err)
-    } finally {
-      setLoading(false)
+  // Loaded once; state is set only in promise callbacks.
+  useEffect(() => {
+    let active = true
+    newsService
+      .getCryptoNews()
+      .then(
+        (data) => {
+          if (active) setNews(data)
+        },
+        (err: unknown) => {
+          if (!active) return
+          setError(
+            err instanceof Error ? err.message : 'Failed to fetch crypto news'
+          )
+          console.error('Error fetching crypto news:', err)
+        }
+      )
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
     }
   }, [])
-
-  useEffect(() => {
-    fetchNews()
-  }, [fetchNews])
 
   if (error) {
     return (
