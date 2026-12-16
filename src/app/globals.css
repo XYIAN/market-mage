@@ -3,15 +3,17 @@
 /*
  * Tailwind CSS 4, configured here in CSS (there is no tailwind.config.js).
  *
- * Only the utilities are generated, and they are left unlayered on purpose:
+ * Theme + utilities, no preflight, all unlayered:
+ * - the theme (colours, spacing, radii, max-widths, shadows, ...) makes the
+ *   Tailwind classes used in src produce CSS; without it, classes such as
+ *   max-w-2xl, space-y-4, rounded-lg or leading-relaxed generated nothing
  * - no preflight, so Tailwind's reset does not fight the PrimeReact theme
- * - no default theme, so only theme-independent utilities (flex, grid,
- *   line-clamp, ...) are emitted; spacing, colour and sizing classes come
- *   from PrimeFlex below
- * This is exactly what the previous setup produced. Importing the full
- * "tailwindcss" entry instead would switch on many more classes and change
- * the look of the site.
+ * - PrimeFlex below still provides the classes only it has (flex-column,
+ *   justify-content-*, border-round, surface-*, text-500, ...). Its rules are
+ *   !important, so where both define a class (text-xl, p-4, text-gray-400)
+ *   PrimeFlex's value still wins for the properties it sets.
  */
+@import 'tailwindcss/theme.css';
 @tailwind utilities;
 
 /* PrimeFlex - must come after Tailwind */
@@ -22,6 +24,17 @@
 @import 'primereact/resources/primereact.min.css';
 @import 'primeicons/primeicons.css';
 @import 'primeflex/primeflex.css';
+
+/*
+ * PrimeFlex's .grid (a flex-wrap row with negative margins, meant for its
+ * col-* children) loads after Tailwind and silently replaced Tailwind's
+ * .grid. This app never uses PrimeFlex's col-* grid: every "grid" in src is
+ * paired with Tailwind's grid-cols-*, so give the class back to Tailwind.
+ */
+.grid {
+  display: grid;
+  margin: 0;
+}
 
 :root {
   --foreground-rgb: 255, 255, 255;

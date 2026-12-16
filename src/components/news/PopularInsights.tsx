@@ -113,10 +113,10 @@ export function PopularInsights({ insights, loading }: PopularInsightsProps) {
                   className="text-xs"
                 />
               </div>
-              <h3 className="text-lg font-semibold mb-2 line-height-1-4">
+              <h3 className="text-lg font-semibold mb-2 leading-snug">
                 {insight.title}
               </h3>
-              <p className="text-sm text-blue-200 mb-3 flex-grow-1 line-height-1-6">
+              <p className="text-sm text-blue-200 mb-3 flex-grow-1 leading-relaxed">
                 {insight.description}
               </p>
               <div className="mt-auto">

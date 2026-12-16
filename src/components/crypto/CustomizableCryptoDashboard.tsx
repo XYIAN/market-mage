@@ -170,7 +170,7 @@ export function CustomizableCryptoDashboard() {
 
         {/* Loading Overlay */}
         {saving && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
             <i className="pi pi-spin pi-spinner text-4xl text-white"></i>
           </div>
         )}
@@ -221,7 +221,7 @@ export function CustomizableCryptoDashboard() {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {enabledSections.map((section: DashboardSection) => (
-            <div key={section.id} className="h-full">
+            <div key={section.id} className="h-full min-w-0">
               {renderSection(section)}
             </div>
           ))}
@@ -258,7 +258,7 @@ export function CustomizableCryptoDashboard() {
 
       {/* Loading Overlay */}
       {saving && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
           <i className="pi pi-spin pi-spinner text-4xl text-white"></i>
         </div>
       )}

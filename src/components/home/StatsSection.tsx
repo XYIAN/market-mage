@@ -21,7 +21,7 @@ export const StatsSection = () => {
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8 justify-items-center">
       <Card className="w-full max-w-xs text-center">
-        <div className="p-1rem">
+        <div className="p-3">
           <div className="text-2xl font-bold text-primary mb-1">
             {totalStocks}
           </div>
@@ -29,7 +29,7 @@ export const StatsSection = () => {
         </div>
       </Card>
       <Card className="w-full max-w-xs text-center">
-        <div className="p-1rem">
+        <div className="p-3">
           <div className="text-2xl font-bold text-green-500 mb-1">
             {positiveStocks}
           </div>
@@ -37,7 +37,7 @@ export const StatsSection = () => {
         </div>
       </Card>
       <Card className="w-full max-w-xs text-center">
-        <div className="p-1rem">
+        <div className="p-3">
           <div className="text-2xl font-bold text-red-500 mb-1">
             {negativeStocks}
           </div>
@@ -45,7 +45,7 @@ export const StatsSection = () => {
         </div>
       </Card>
       <Card className="w-full max-w-xs text-center">
-        <div className="p-1rem">
+        <div className="p-3">
           <div
             className={`text-2xl font-bold mb-1 ${
               avgChange >= 0 ? 'text-green-500' : 'text-red-500'
