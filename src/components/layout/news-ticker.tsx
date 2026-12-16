@@ -33,7 +33,7 @@ export const NewsTicker = ({ news, loading = false }: NewsTickerProps) => {
             textTransform: 'uppercase',
           }}
         >
-          Live News
+          {news.some((item) => item.isSample) ? 'Sample News' : 'Live News'}
         </div>
         <div style={{ flex: 1, overflow: 'hidden', marginLeft: '16px' }}>
           <div

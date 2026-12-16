@@ -38,6 +38,7 @@ export const apiUtils = {
           volume: Math.floor(Math.random() * 1000000000).toLocaleString(), // Mock volume as string
           marketCap: Math.floor(Math.random() * 1000000000000), // Mock market cap
           lastUpdated: new Date().toISOString(),
+          isSample: true,
         }
       })
 
@@ -54,6 +55,7 @@ export const apiUtils = {
           marketCap: Math.floor(800000000000 + Math.random() * 100000000000),
           volume: Math.floor(Math.random() * 1000000000).toLocaleString(),
           lastUpdated: new Date().toISOString(),
+          isSample: true,
         },
         {
           symbol: 'ETH',
@@ -63,6 +65,7 @@ export const apiUtils = {
           marketCap: Math.floor(350000000000 + Math.random() * 50000000000),
           volume: Math.floor(Math.random() * 500000000).toLocaleString(),
           lastUpdated: new Date().toISOString(),
+          isSample: true,
         },
         {
           symbol: 'ADA',
@@ -72,6 +75,7 @@ export const apiUtils = {
           marketCap: Math.floor(50000000000 + Math.random() * 10000000000),
           volume: Math.floor(Math.random() * 100000000).toLocaleString(),
           lastUpdated: new Date().toISOString(),
+          isSample: true,
         },
       ]
     }
@@ -99,6 +103,7 @@ export const apiUtils = {
       description:
         'Major technology companies report better-than-expected quarterly results, driving market optimism.',
       url: '#',
+      isSample: true,
       publishedAt: new Date().toISOString(),
       source: 'Market News',
       sentiment: 'neutral',
@@ -109,6 +114,7 @@ export const apiUtils = {
       description:
         'Central bank officials hint at possible adjustments to monetary policy in upcoming meetings.',
       url: '#',
+      isSample: true,
       publishedAt: new Date().toISOString(),
       source: 'Financial Times',
       sentiment: 'neutral',
@@ -119,6 +125,7 @@ export const apiUtils = {
       description:
         'Crude oil markets find equilibrium following weeks of geopolitical uncertainty.',
       url: '#',
+      isSample: true,
       publishedAt: new Date().toISOString(),
       source: 'Energy Report',
       sentiment: 'neutral',
@@ -129,6 +136,7 @@ export const apiUtils = {
       description:
         'Bitcoin and Ethereum lead digital asset rally as institutional adoption continues to grow.',
       url: '#',
+      isSample: true,
       publishedAt: new Date().toISOString(),
       source: 'Crypto Daily',
       sentiment: 'neutral',
@@ -139,6 +147,7 @@ export const apiUtils = {
       description:
         'International markets respond to latest economic indicators and policy announcements.',
       url: '#',
+      isSample: true,
       publishedAt: new Date().toISOString(),
       source: 'Global Finance',
       sentiment: 'neutral',
@@ -149,6 +158,7 @@ export const apiUtils = {
       description:
         'Corporate earnings reports show varied performance across different market sectors.',
       url: '#',
+      isSample: true,
       publishedAt: new Date().toISOString(),
       source: 'Earnings Watch',
       sentiment: 'neutral',
@@ -159,6 +169,7 @@ export const apiUtils = {
       description:
         'Renewable energy sector maintains strong performance amid climate policy developments.',
       url: '#',
+      isSample: true,
       publishedAt: new Date().toISOString(),
       source: 'Green Finance',
       sentiment: 'neutral',
@@ -169,6 +180,7 @@ export const apiUtils = {
       description:
         'Traditional retailers embrace e-commerce and digital technologies to meet changing consumer demands.',
       url: '#',
+      isSample: true,
       publishedAt: new Date().toISOString(),
       source: 'Retail Insights',
       sentiment: 'neutral',
@@ -270,6 +282,7 @@ function generateMockStockData(symbols: string[]): StockData[] {
       volume,
       marketCap: (basePrice + change) * volume * (Math.random() * 5 + 1),
       lastUpdated: new Date().toISOString(),
+      isSample: true,
     }
   })
 }

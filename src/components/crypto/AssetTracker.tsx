@@ -140,7 +140,7 @@ export function AssetTracker({ assets, onAssetsChange }: AssetTrackerProps) {
           />
           <Column
             field="marketCap"
-            header="Market Cap"
+            header="24h Traded Value"
             body={marketCapBodyTemplate}
             style={{ width: '120px' }}
           />
@@ -176,6 +176,12 @@ export function AssetTracker({ assets, onAssetsChange }: AssetTrackerProps) {
             <div className="flex justify-center">
               <ProgressSpinner style={{ width: '30px', height: '30px' }} />
             </div>
+          )}
+          {!coinsLoading && cryptoData.length === 0 && (
+            <p className="text-sm text-gray-400">
+              Live prices are unavailable right now, so no assets can be added.
+              Try again in a few minutes.
+            </p>
           )}
         </div>
       </Dialog>

@@ -90,8 +90,9 @@ function toStockData(
     change,
     changePercent: previous !== 0 ? (change / previous) * 100 : 0,
     volume,
-    // Same approximation the client-side code used before this moved server-side.
-    marketCap: price * volume,
+    // Not available from the quote endpoints. price x volume is traded value,
+    // not market capitalisation, so it is no longer passed off as one.
+    marketCap: 0,
     lastUpdated: new Date().toISOString(),
   }
 }

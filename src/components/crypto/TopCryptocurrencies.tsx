@@ -72,6 +72,7 @@ export const TopCryptocurrencies = () => {
         value={cryptoData}
         responsiveLayout="scroll"
         className="p-datatable-sm"
+        emptyMessage="Live prices are unavailable right now. Try again in a few minutes."
       >
         <Column field="symbol" header="Symbol" style={{ width: '80px' }} />
         <Column field="name" header="Name" />

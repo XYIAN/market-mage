@@ -36,7 +36,7 @@ interface FormData {
 
 const STEPS = [
   { label: 'Dashboard Name', icon: 'pi pi-pencil' },
-  { label: 'Quick Start', icon: 'pi pi-rocket' },
+  { label: 'Quick Start', icon: 'pi pi-bolt' },
   { label: 'Features', icon: 'pi pi-cog' },
   { label: 'Assets', icon: 'pi pi-wallet' },
   { label: 'Review', icon: 'pi pi-check' },

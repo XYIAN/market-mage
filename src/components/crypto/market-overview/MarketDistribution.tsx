@@ -18,7 +18,7 @@ export const MarketDistribution = ({
   return (
     <div className="mb-2 flex flex-col items-center">
       <h3 className="text-lg font-semibold mb-2 text-blue-200 tracking-wide">
-        Market Distribution
+        Share of 24h Traded Value
       </h3>
       <div className="flex flex-col gap-2 w-full max-w-2xl mx-auto">
         {marketDistribution.map((item) => (

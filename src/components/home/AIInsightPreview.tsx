@@ -3,14 +3,14 @@
 import Link from 'next/link'
 import { Button } from 'primereact/button'
 import { Card } from 'primereact/card'
-import { useAIInsight } from '@/hooks/useAIInsight'
+import { AIInsight } from '@/types'
 import { InsightDisclaimer } from '@/components/common'
 
-export const AIInsightPreview = () => {
-  const { insight } = useAIInsight()
+interface AIInsightPreviewProps {
+  insight: AIInsight
+}
 
-  if (!insight) return null
-
+export const AIInsightPreview = ({ insight }: AIInsightPreviewProps) => {
   return (
     <div className="flex justify-center mb-8">
       <Card className="w-full max-w-2xl">

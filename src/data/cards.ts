@@ -57,7 +57,7 @@ export const FEATURE_CARDS: FeatureCard[] = [
     title: 'AI Oracle',
     description:
       'Daily AI-powered trading insights and market predictions using advanced algorithms',
-    icon: 'pi pi-robot',
+    icon: 'pi pi-microchip-ai',
     url: '/market?view=oracle',
     image: '/icon-mm-1.png',
   },
@@ -92,7 +92,7 @@ export const STATS_DATA: StatCard[] = [
     title: 'AI Insights',
     value: 'Daily',
     description: 'Fresh trading insights every day',
-    icon: 'pi pi-brain',
+    icon: 'pi pi-microchip-ai',
   },
   {
     id: 'real-time',

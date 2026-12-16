@@ -10,6 +10,7 @@ interface StockData {
   volume: number
   marketCap: number
   lastUpdated: string
+  isSample?: boolean
 }
 
 class StockService {
@@ -20,8 +21,11 @@ class StockService {
       `${CACHE_KEYS.STOCK_DATA}_${symbols.join(',')}`,
       async () => {
         try {
-          // Finnhub and Polygon are queried by the server-side quotes route
-          return await fetchQuotes(symbols)
+          // Finnhub and Polygon are queried by the server-side quotes route.
+          // No provider configured, or nothing known for these symbols:
+          // show labelled sample rows instead of an empty table.
+          const quotes = await fetchQuotes(symbols)
+          return quotes.length > 0 ? quotes : this.getMockStockData(symbols)
         } catch (error) {
           console.error('Error fetching stock data:', error)
           return this.getMockStockData(symbols)
@@ -48,6 +52,7 @@ class StockService {
         volume,
         marketCap,
         lastUpdated: new Date().toISOString(),
+        isSample: true,
       }
     })
   }

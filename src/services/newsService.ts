@@ -41,9 +41,7 @@ class NewsService {
     return withCache(
       `${CACHE_KEYS.NEWS_DATA}_crypto`,
       async () => {
-        // Simulate API call with delay
-        await new Promise((resolve) => setTimeout(resolve, 1000))
-
+        // Hard-coded sample content; the UI labels it as sample data.
         return [
           {
             id: '1',
@@ -54,6 +52,7 @@ class NewsService {
             source: 'CryptoNews',
             publishedAt: '2024-01-15T10:30:00Z',
             url: '#',
+            isSample: true,
             sentiment: 'positive',
           },
           {
@@ -64,6 +63,7 @@ class NewsService {
             source: 'BlockchainDaily',
             publishedAt: '2024-01-15T09:15:00Z',
             url: '#',
+            isSample: true,
             sentiment: 'positive',
           },
           {
@@ -74,6 +74,7 @@ class NewsService {
             source: 'CryptoInsider',
             publishedAt: '2024-01-15T08:45:00Z',
             url: '#',
+            isSample: true,
             sentiment: 'neutral',
           },
           {
@@ -84,6 +85,7 @@ class NewsService {
             source: 'DeFiNews',
             publishedAt: '2024-01-15T07:30:00Z',
             url: '#',
+            isSample: true,
             sentiment: 'positive',
           },
           {
@@ -94,6 +96,7 @@ class NewsService {
             source: 'NFTWeekly',
             publishedAt: '2024-01-15T06:20:00Z',
             url: '#',
+            isSample: true,
             sentiment: 'positive',
           },
           {
@@ -104,6 +107,7 @@ class NewsService {
             source: 'FinTechNews',
             publishedAt: '2024-01-15T05:10:00Z',
             url: '#',
+            isSample: true,
             sentiment: 'neutral',
           },
         ]
@@ -143,9 +147,7 @@ class NewsService {
     return withCache(
       `${CACHE_KEYS.POPULAR_INSIGHTS}`,
       async () => {
-        // Simulate API call with delay
-        await new Promise((resolve) => setTimeout(resolve, 800))
-
+        // Hard-coded sample content; the UI labels it as sample data.
         return [
           {
             id: '1',
@@ -223,9 +225,7 @@ class NewsService {
     return withCache(
       `${CACHE_KEYS.MARKET_SENTIMENT}`,
       async () => {
-        // Simulate API call with delay
-        await new Promise((resolve) => setTimeout(resolve, 600))
-
+        // Hard-coded sample content; the UI labels it as sample data.
         return {
           overall: 'bullish',
           score: 72,

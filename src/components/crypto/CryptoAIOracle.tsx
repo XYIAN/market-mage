@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect } from 'react'
 import { Card } from 'primereact/card'
 import { Button } from 'primereact/button'
 import { Chip } from 'primereact/chip'
@@ -21,46 +21,24 @@ export function CryptoAIOracle({
   onRefreshCountChange,
   lastRefresh,
 }: CryptoAIOracleProps) {
-  const [insights, setInsights] = useState<string[]>([])
-  const [loading, setLoading] = useState(false)
-  const { generateInsight } = useAIInsight()
+  const { insight, loading, error, loadInsight, generateInsight } =
+    useAIInsight()
 
-  const maxRefreshes = 5
-  const remainingRefreshes = maxRefreshes - refreshCount
-  const canRefresh = remainingRefreshes > 0
+  // Today's insight, if this browser already fetched it, is in localStorage
+  // until the end of the day.
+  useEffect(() => {
+    loadInsight()
+  }, [loadInsight])
 
-  const generateCryptoInsights = async () => {
-    if (!canRefresh) return
-
-    setLoading(true)
-    try {
-      // For now, we'll use the existing generateInsight which doesn't take parameters
-      // In a real implementation, you'd want to modify the API to accept custom prompts
-      await generateInsight()
-
-      // Simulate crypto-specific insights for now
-      const cryptoInsights = [
-        `Based on current market analysis of ${assets
-          .map((a) => a.symbol)
-          .join(
-            ', '
-          )}, consider monitoring support levels and volume patterns for potential entry points.`,
-        `Market sentiment analysis suggests ${
-          assets.length > 0 ? 'mixed signals' : 'neutral conditions'
-        } across your selected cryptocurrencies.`,
-        `Technical indicators show ${
-          assets.length > 0 ? 'consolidation patterns' : 'no clear trend'
-        } in the current timeframe.`,
-      ]
-
-      const randomInsight =
-        cryptoInsights[Math.floor(Math.random() * cryptoInsights.length)]
-      setInsights((prev) => [randomInsight, ...prev.slice(0, 2)]) // Keep latest 3 insights
+  // /api/ai-insight serves one general market commentary per day, shared by
+  // every visitor; it is not an analysis of the assets selected here, and
+  // the card says so. Asking again the same day returns the same text, so
+  // the button is offered only while no insight for today is loaded.
+  const hasTodaysInsight = insight !== null
+  const fetchTodaysInsight = async () => {
+    if (hasTodaysInsight) return
+    if (await generateInsight()) {
       onRefreshCountChange(refreshCount + 1)
-    } catch (error) {
-      console.error('Error generating crypto insights:', error)
-    } finally {
-      setLoading(false)
     }
   }
 
@@ -83,69 +61,68 @@ export function CryptoAIOracle({
   return (
     <Card title="AI Oracle" className="h-full">
       <div className="flex justify-between items-center mb-4">
-        <h3 className="text-lg font-semibold">Crypto Trading Insights</h3>
-        <div className="flex items-center space-x-2">
-          <Chip
-            label={`${remainingRefreshes}/${maxRefreshes} refreshes left`}
-            className={
-              remainingRefreshes > 2
-                ? 'bg-green-100 text-green-800'
-                : remainingRefreshes > 0
-                ? 'bg-yellow-100 text-yellow-800'
-                : 'bg-red-100 text-red-800'
-            }
-          />
+        <h3 className="text-lg font-semibold">
+          Today&apos;s AI market insight
+        </h3>
+        {hasTodaysInsight ? (
+          <span className="text-xs text-gray-500">
+            One insight per day; the next one comes tomorrow
+          </span>
+        ) : (
           <Button
-            label="Get Insights"
+            label="Get today's insight"
             icon="pi pi-refresh"
-            onClick={generateCryptoInsights}
-            disabled={!canRefresh || loading}
+            onClick={fetchTodaysInsight}
+            disabled={loading}
             loading={loading}
             className="p-button-sm"
           />
-        </div>
+        )}
       </div>
 
       {assets.length === 0 ? (
         <div className="text-center py-8">
-          <i className="pi pi-brain text-4xl text-gray-400 mb-4"></i>
+          <i className="pi pi-microchip-ai text-4xl text-gray-400 mb-4"></i>
           <p className="text-gray-500 mb-2">No crypto assets added</p>
           <p className="text-sm text-gray-400">
             Add some cryptocurrencies to get AI-powered insights
           </p>
         </div>
-      ) : insights.length === 0 ? (
+      ) : !insight ? (
         <div className="text-center py-8">
           <i className="pi pi-chart-line text-4xl text-gray-400 mb-4"></i>
-          <p className="text-gray-500 mb-4">No insights generated yet</p>
+          <p className="text-gray-500 mb-4">
+            {error
+              ? `Could not load an insight: ${error}`
+              : "Today's insight has not been loaded in this browser yet"}
+          </p>
           <Button
-            label="Generate First Insight"
-            icon="pi pi-magic"
-            onClick={generateCryptoInsights}
-            disabled={!canRefresh}
+            label="Get today's insight"
+            icon="pi pi-sparkles"
+            onClick={fetchTodaysInsight}
+            disabled={loading}
           />
         </div>
       ) : (
         <div className="space-y-4">
-          {insights.map((insight, index) => (
-            <div
-              key={index}
-              className="p-4 border border-gray-200 rounded-lg bg-gray-50"
-            >
-              <div className="flex justify-between items-start mb-2">
-                <Chip
-                  label={`Insight ${index + 1}`}
-                  className="bg-blue-100 text-blue-800"
-                />
-                {index === 0 && lastRefresh && (
-                  <span className="text-xs text-gray-500">
-                    {formatTimeAgo(lastRefresh)}
-                  </span>
-                )}
-              </div>
-              <p className="text-sm leading-relaxed">{insight}</p>
+          <div className="p-4 border border-gray-200 rounded-lg bg-gray-50">
+            <div className="flex justify-between items-start mb-2">
+              <Chip
+                label="AI-generated, general market commentary"
+                className="bg-blue-100 text-blue-800"
+              />
+              <span className="text-xs text-gray-500">
+                {formatTimeAgo(new Date(insight.generatedAt))}
+              </span>
             </div>
-          ))}
+            <p className="text-sm leading-relaxed whitespace-pre-line">
+              {insight.content}
+            </p>
+            <p className="text-xs text-gray-500 mt-2 mb-0">
+              The same daily commentary for every visitor; it does not analyse
+              the assets you selected.
+            </p>
+          </div>
           <InsightDisclaimer />
         </div>
       )}

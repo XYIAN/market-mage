@@ -49,9 +49,9 @@ export const MarketOverview = () => {
           Market Overview
         </h2>
         <p className="text-gray-300 text-sm max-w-xl mx-auto">
-          Live snapshot of the crypto market powered by Coinbase. See top
-          performers, market cap, and distribution.{' '}
-          <span className="text-blue-400">Updated in real time.</span>
+          Snapshot of the crypto market from Coinbase and Binance.US: top
+          performers, value traded in the last 24 hours, and how it is
+          distributed.
         </p>
       </div>
 
