@@ -7,12 +7,18 @@ import {
   AIInsightPreview,
   CallToAction,
 } from '@/components'
+import { useEffect } from 'react'
 import { useStockData } from '@/hooks/useStockData'
 import { useAIInsight } from '@/hooks/useAIInsight'
 
 export default function HomePage() {
   const { stockData } = useStockData([])
-  const { insight } = useAIInsight()
+  const { insight, loadInsight } = useAIInsight()
+
+  // Today's insight, if this browser already fetched one (localStorage).
+  useEffect(() => {
+    loadInsight()
+  }, [loadInsight])
 
   return (
     <div className="min-h-screen">
@@ -28,7 +34,7 @@ export default function HomePage() {
         {stockData.length > 0 && <StatsSection />}
 
         {/* Latest AI Insight Preview */}
-        {insight && <AIInsightPreview />}
+        {insight && <AIInsightPreview insight={insight} />}
 
         {/* Call to Action */}
         <CallToAction />

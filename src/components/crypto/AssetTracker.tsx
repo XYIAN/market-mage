@@ -145,7 +145,7 @@ export function AssetTracker({ assets, onAssetsChange }: AssetTrackerProps) {
           />
           <Column
             field="marketCap"
-            header="Market Cap"
+            header="24h Traded Value"
             body={marketCapBodyTemplate}
             style={{ width: '120px' }}
           />

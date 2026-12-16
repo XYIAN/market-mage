@@ -35,6 +35,7 @@ export const useNewsTicker = () => {
           description:
             'Major technology companies report better-than-expected quarterly results.',
           url: '#',
+          isSample: true,
           publishedAt: new Date().toISOString(),
           source: 'Market News',
           sentiment: 'positive',
@@ -45,6 +46,7 @@ export const useNewsTicker = () => {
           description:
             'Central bank officials hint at possible adjustments to monetary policy.',
           url: '#',
+          isSample: true,
           publishedAt: new Date().toISOString(),
           source: 'Financial Times',
           sentiment: 'neutral',
@@ -55,6 +57,7 @@ export const useNewsTicker = () => {
           description:
             'Bitcoin and Ethereum lead digital asset rally as institutional adoption grows.',
           url: '#',
+          isSample: true,
           publishedAt: new Date().toISOString(),
           source: 'Crypto Daily',
           sentiment: 'positive',
@@ -65,6 +68,7 @@ export const useNewsTicker = () => {
           description:
             'Crude oil markets find equilibrium following weeks of uncertainty.',
           url: '#',
+          isSample: true,
           publishedAt: new Date().toISOString(),
           source: 'Energy Report',
           sentiment: 'neutral',
@@ -75,6 +79,7 @@ export const useNewsTicker = () => {
           description:
             'Financial institutions increasingly adopt machine learning algorithms.',
           url: '#',
+          isSample: true,
           publishedAt: new Date().toISOString(),
           source: 'Tech Finance',
           sentiment: 'positive',

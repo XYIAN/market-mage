@@ -90,6 +90,7 @@ export function MarketDashboard() {
           volume: Math.floor(Math.random() * 100000000),
           marketCap: Math.floor(Math.random() * 1000000000),
           lastUpdated: new Date().toISOString(),
+          isSample: true,
         },
         {
           symbol: 'GOOGL',
@@ -100,6 +101,7 @@ export function MarketDashboard() {
           volume: Math.floor(Math.random() * 50000000),
           marketCap: Math.floor(Math.random() * 1000000000),
           lastUpdated: new Date().toISOString(),
+          isSample: true,
         },
         {
           symbol: 'MSFT',
@@ -110,6 +112,7 @@ export function MarketDashboard() {
           volume: Math.floor(Math.random() * 80000000),
           marketCap: Math.floor(Math.random() * 1000000000),
           lastUpdated: new Date().toISOString(),
+          isSample: true,
         },
       ])
       setLastUpdated(new Date())

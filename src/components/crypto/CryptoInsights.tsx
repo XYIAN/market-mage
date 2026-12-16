@@ -6,6 +6,7 @@ import { Chart } from 'primereact/chart'
 import { Dropdown } from 'primereact/dropdown'
 import { Button } from 'primereact/button'
 import { CryptoAsset } from '@/types/crypto'
+import { SampleDataNotice } from '@/components/common'
 
 interface CryptoInsightsProps {
   assets: CryptoAsset[]
@@ -117,7 +118,10 @@ export function CryptoInsights({ assets }: CryptoInsightsProps) {
   return (
     <Card title="Crypto Insights" className="h-full">
       <div className="flex justify-between items-center mb-4">
-        <h3 className="text-lg font-semibold">Market Analysis & Charts</h3>
+        <div className="flex items-center gap-2">
+          <h3 className="text-lg font-semibold">Market Analysis & Charts</h3>
+          <SampleDataNotice what="chart and price-range values" />
+        </div>
         <div className="flex items-center space-x-2">
           <Dropdown
             value={selectedAsset}
@@ -183,7 +187,7 @@ export function CryptoInsights({ assets }: CryptoInsightsProps) {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="bg-gray-800 rounded-lg p-4 text-center">
-              <p className="text-sm text-gray-400">Market Cap</p>
+              <p className="text-sm text-gray-400">24h Traded Value</p>
               <p className="text-lg font-semibold">
                 ${(selectedAsset.marketCap / 1e9).toFixed(2)}B
               </p>

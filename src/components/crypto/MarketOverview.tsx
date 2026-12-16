@@ -3,6 +3,7 @@
 import { useMemo } from 'react'
 import { useCoinbaseData } from '@/hooks/useCoinbaseData'
 import { MarketStats, MarketDistribution } from './market-overview'
+import { SampleDataNotice } from '@/components/common'
 
 export const MarketOverview = () => {
   const { cryptoData, marketStats, loading, error } = useCoinbaseData()
@@ -48,10 +49,13 @@ export const MarketOverview = () => {
         <h2 className="text-2xl font-bold tracking-wide dark-blue-glow">
           Market Overview
         </h2>
+        {cryptoData.some((crypto) => crypto.isSample) && (
+          <SampleDataNotice what="prices" />
+        )}
         <p className="text-gray-300 text-sm max-w-xl mx-auto">
-          Live snapshot of the crypto market powered by Coinbase. See top
-          performers, market cap, and distribution.{' '}
-          <span className="text-blue-400">Updated in real time.</span>
+          Snapshot of the crypto market from Coinbase and Binance.US: top
+          performers, value traded in the last 24 hours, and how it is
+          distributed.
         </p>
       </div>
 

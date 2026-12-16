@@ -35,7 +35,7 @@ describe('newsService.getStockNews', () => {
     mockFetch(() => jsonResponse({ configured: false, articles: [] }))
     const news = await newsService.getStockNews()
     expect(news.length).toBeGreaterThan(0)
-    expect(news.every((item) => item.url === '#')).toBe(true)
+    expect(news.every((item) => item.url === '#' && item.isSample)).toBe(true)
   })
 
   it('caches the result for repeat calls', async () => {
@@ -45,5 +45,20 @@ describe('newsService.getStockNews', () => {
     await newsService.getStockNews()
     await newsService.getStockNews()
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('hard-coded news content', () => {
+  it('marks every crypto headline as sample data', async () => {
+    const news = await newsService.getCryptoNews()
+    expect(news.length).toBeGreaterThan(0)
+    expect(news.every((item) => item.isSample)).toBe(true)
+  })
+
+  it('answers without a simulated network delay', async () => {
+    const started = Date.now()
+    await newsService.getPopularInsights()
+    await newsService.getMarketSentiment()
+    expect(Date.now() - started).toBeLessThan(200)
   })
 })

@@ -1,4 +1,5 @@
 import { Card } from 'primereact/card'
+import { SampleDataNotice } from '@/components/common'
 import { Chart } from 'primereact/chart'
 import { Tag } from 'primereact/tag'
 import { Skeleton } from 'primereact/skeleton'
@@ -121,6 +122,7 @@ export function MarketSentiment({ sentiment, loading }: MarketSentimentProps) {
     <div className="w-full">
       <div className="text-center mb-4">
         <h2 className="text-xl font-semibold">Market Sentiment</h2>
+        <SampleDataNotice what="sentiment scores" />
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card
