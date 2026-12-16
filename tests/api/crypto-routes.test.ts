@@ -11,7 +11,7 @@ beforeEach(() => {
 })
 
 const routes = [
-  { name: 'binance', call: () => binance(), host: 'api.binance.com' },
+  { name: 'binance', call: () => binance(), host: 'api.binance.us/api/v3/ticker/24hr' },
   { name: 'coingecko', call: () => coingecko(), host: 'api.coingecko.com' },
   {
     name: 'coinbase products',
@@ -78,6 +78,20 @@ describe('GET /api/crypto/coinbase/ticker/[productId]', () => {
       'https://api.exchange.coinbase.com/products/ETH-USD/ticker'
     )
     // The upstream call cannot hang the route: it carries a timeout signal.
+    expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal)
+  })
+})
+
+describe('GET /api/crypto/binance', () => {
+  it('asks Binance.US (not api.binance.com) for a fixed list of USD pairs', async () => {
+    const fetchMock = mockFetch(() => jsonResponse([]))
+    await binance()
+    const url = new URL(String(fetchMock.mock.calls[0][0]))
+    expect(url.hostname).toBe('api.binance.us')
+    const symbols = JSON.parse(url.searchParams.get('symbols') ?? '[]') as string[]
+    expect(symbols).toContain('BTCUSD')
+    expect(symbols.length).toBeLessThanOrEqual(10)
+    expect(symbols.every((s) => /^[A-Z0-9]+USD$/.test(s))).toBe(true)
     expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal)
   })
 })

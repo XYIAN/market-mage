@@ -7,6 +7,8 @@ export interface StockData {
   volume: number
   marketCap: number
   lastUpdated: string
+  /** True for generated example values (no provider configured or reachable). */
+  isSample?: boolean
 }
 
 export interface CryptoData {
@@ -15,8 +17,15 @@ export interface CryptoData {
   price: string
   change: string
   volume: string
+  /**
+   * Market capitalisation when the source provides it (CoinGecko). For
+   * Coinbase and Binance.US tickers this is price x 24h volume, i.e. the
+   * value traded in 24 hours, and the UI labels it that way.
+   */
   marketCap: number
   lastUpdated: string
+  /** True for generated example values. */
+  isSample?: boolean
 }
 
 export interface NewsItem {
@@ -27,6 +36,8 @@ export interface NewsItem {
   publishedAt: string
   source: string
   sentiment?: 'positive' | 'negative' | 'neutral'
+  /** True for hard-coded example headlines. */
+  isSample?: boolean
 }
 
 export interface AIInsight {

@@ -100,8 +100,11 @@ export interface CryptoData {
   price: string
   change: string
   volume: string
+  /** Coinbase / Binance.US: price x 24h volume (value traded), not market cap. */
   marketCap: number
   lastUpdated: string
+  /** True for the generated fallback list. */
+  isSample?: boolean
 }
 
 export interface MarketStats {
@@ -268,12 +271,13 @@ class CryptoService {
   private async getBinanceData(): Promise<CryptoData[]> {
     try {
       const tickers = await this.fetchBinanceTickers()
-      const usdtPairs = tickers
-        .filter((ticker) => ticker.symbol.endsWith('USDT'))
+      // Binance.US quotes these pairs in USD (BTCUSD); USDT pairs are accepted too.
+      const usdPairs = tickers
+        .filter((ticker) => /^[A-Z0-9]+USDT?$/.test(ticker.symbol))
         .slice(0, 10)
 
-      return usdtPairs.map((ticker) => {
-        const symbol = ticker.symbol.replace('USDT', '')
+      return usdPairs.map((ticker) => {
+        const symbol = ticker.symbol.replace(/USDT?$/, '')
         const price = parseFloat(ticker.lastPrice)
         const changePercent = parseFloat(ticker.priceChangePercent)
         const volume = parseFloat(ticker.volume)
@@ -338,6 +342,7 @@ class CryptoService {
         volume: '1,234,567',
         marketCap: 800000000000,
         lastUpdated: new Date().toISOString(),
+        isSample: true,
       },
       {
         symbol: 'ETH',
@@ -347,6 +352,7 @@ class CryptoService {
         volume: '987,654',
         marketCap: 350000000000,
         lastUpdated: new Date().toISOString(),
+        isSample: true,
       },
       {
         symbol: 'ADA',
@@ -356,6 +362,7 @@ class CryptoService {
         volume: '456,789',
         marketCap: 50000000000,
         lastUpdated: new Date().toISOString(),
+        isSample: true,
       },
       {
         symbol: 'SOL',
@@ -365,6 +372,7 @@ class CryptoService {
         volume: '789,123',
         marketCap: 40000000000,
         lastUpdated: new Date().toISOString(),
+        isSample: true,
       },
       {
         symbol: 'DOT',
@@ -374,6 +382,7 @@ class CryptoService {
         volume: '234,567',
         marketCap: 25000000000,
         lastUpdated: new Date().toISOString(),
+        isSample: true,
       },
     ]
   }

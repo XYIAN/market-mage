@@ -26,8 +26,9 @@ const products = [
   { id: 'OFF-USD', base_currency: 'OFF', quote_currency: 'USD', display_name: 'OFF/USD', status: 'online', trading_disabled: true },
 ]
 const binanceTickers = [
-  { symbol: 'ETHUSDT', lastPrice: '2000.456', priceChangePercent: '-1.5', volume: '10' },
-  { symbol: 'BTCUSDT', lastPrice: '1.00', priceChangePercent: '3', volume: '1' },
+  { symbol: 'ETHUSD', lastPrice: '2000.456', priceChangePercent: '-1.5', volume: '10' },
+  { symbol: 'BTCUSD', lastPrice: '1.00', priceChangePercent: '3', volume: '1' },
+  { symbol: 'SOLUSDT', lastPrice: '150', priceChangePercent: '0.25', volume: '3' },
   { symbol: 'ETHBTC', lastPrice: '0.05', priceChangePercent: '0', volume: '1' },
 ]
 
@@ -64,7 +65,7 @@ describe('cryptoService.getCryptoData', () => {
     expect(urls.some((u) => u.includes('OFF-USD'))).toBe(false)
   })
 
-  it('maps Binance USDT pairs and formats the signed change', async () => {
+  it('maps Binance.US USD pairs and formats the signed change', async () => {
     mockUpstreams()
     const eth = (await cryptoService.getCryptoData()).find((d) => d.symbol === 'ETH')
     expect(eth).toMatchObject({
@@ -74,6 +75,12 @@ describe('cryptoService.getCryptoData', () => {
       change: '-1.50%',
       marketCap: 2000.456 * 10,
     })
+  })
+
+  it('strips a USDT quote as well as USD', async () => {
+    mockUpstreams()
+    const sol = (await cryptoService.getCryptoData()).find((d) => d.symbol === 'SOL')
+    expect(sol).toMatchObject({ symbol: 'SOL', price: '150.00', change: '+0.25%' })
   })
 
   it('keeps the Coinbase entry when both sources have the symbol', async () => {
