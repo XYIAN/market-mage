@@ -11,8 +11,11 @@ import {
 } from '@/hooks/useLocalStorageItem'
 
 export const CookieBanner = () => {
-  // Shown only when no consent is stored. Read during render (not in an
-  // effect); on the server and during hydration it stays hidden.
+  // Shown only once localStorage is known to hold no consent. On the server
+  // and during hydration the value is `undefined` (unknown), so the banner is
+  // not in the server HTML: a returning visitor never sees it flash, and
+  // nobody can click a button that is not hydrated yet. Read during render
+  // (useSyncExternalStore), not copied into state from an effect.
   const storedConsent = useLocalStorageItem(COOKIE_CONSENT_KEY)
   const visible = storedConsent === null
   const [consent, setConsent] = useState<CookieConsent>({

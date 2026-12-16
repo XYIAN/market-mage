@@ -35,10 +35,18 @@ export function writeLocalStorageItem(key: string, value: string | null): void {
  * writeLocalStorageItem / notifyLocalStorageChange and with other tabs.
  *
  * Reads localStorage during render instead of in an effect, so a page does
- * not render once empty and again with the stored value. On the server (and
- * during hydration) the value is null.
+ * not render once empty and again with the stored value.
+ *
+ * - `undefined`: not known yet. This is the value on the server and during
+ *   hydration, where localStorage cannot be read; React then re-renders with
+ *   the stored value.
+ * - `null`: known to be missing.
+ * - a string: the stored value.
+ *
+ * UI that must not flash for returning visitors (the cookie banner) should
+ * treat `undefined` as "do not show yet", not as "missing".
  */
-export function useLocalStorageItem(key: string): string | null {
+export function useLocalStorageItem(key: string): string | null | undefined {
   return useSyncExternalStore(
     subscribe,
     () => {
@@ -48,12 +56,12 @@ export function useLocalStorageItem(key: string): string | null {
         return null
       }
     },
-    () => null
+    () => undefined
   )
 }
 
 /** Parses a stored JSON string; null when missing or malformed. */
-export function parseStoredJSON<T>(raw: string | null): T | null {
+export function parseStoredJSON<T>(raw: string | null | undefined): T | null {
   if (!raw) return null
   try {
     return JSON.parse(raw) as T

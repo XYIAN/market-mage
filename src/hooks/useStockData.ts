@@ -8,7 +8,13 @@ import { createWizardToast } from '@/utils/toast'
 
 export const useStockData = (symbols: string[]) => {
   const [stockData, setStockData] = useState<StockData[]>([])
-  const [loading, setLoading] = useState(symbols.length > 0)
+  // Loading is derived, not set from an effect: it is true while the data
+  // on screen belongs to a different symbol list than the one requested
+  // (first load, and every change of `symbols`), and during refresh().
+  const symbolsKey = symbols.join(',')
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const loading = (symbols.length > 0 && loadedKey !== symbolsKey) || refreshing
   const [error, setError] = useState<string | null>(null)
   const { show } = useWizardToast()
 
@@ -48,17 +54,19 @@ export const useStockData = (symbols: string[]) => {
           )
         }
       )
-      .finally(() => setLoading(false))
-  }, [symbols, show])
+      .finally(() => {
+        setLoadedKey(symbolsKey)
+        setRefreshing(false)
+      })
+  }, [symbols, symbolsKey, show])
 
-  // Loading starts as true when there is something to fetch.
   useEffect(() => {
     fetchStockData()
   }, [fetchStockData])
 
   const refresh = useCallback(() => {
     if (!symbols.length) return Promise.resolve()
-    setLoading(true)
+    setRefreshing(true)
     return fetchStockData()
   }, [symbols, fetchStockData])
 

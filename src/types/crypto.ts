@@ -25,11 +25,3 @@ export interface DashboardSection {
   position: number
   config?: Record<string, unknown>
 }
-
-export interface DashboardCustomizationDialogProps {
-  visible: boolean
-  onHide: () => void
-  mode: 'create' | 'edit'
-  initialConfig?: CryptoDashboardConfig
-  onSave: (config: CryptoDashboardConfig) => void
-}
